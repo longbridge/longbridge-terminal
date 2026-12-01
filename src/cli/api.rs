@@ -594,6 +594,19 @@ fn backoff_delay(message: &str) -> std::time::Duration {
         })
 }
 
+/// Refuse a raw request to the strategy-signal routes from a Longbridge Hong
+/// Kong account, as the `signals` / `signal` commands do. Raw passthroughs
+/// (`serve`'s `api.get` / `api.post`) reach these routes by path, so the check
+/// sits here rather than only on the commands.
+fn ensure_path_allowed(path: &str) -> Result<()> {
+    match super::signal::signal_command_for_path(path) {
+        Some(command) => {
+            super::signal::ensure_signals_allowed(command, crate::auth::is_hong_kong_account())
+        }
+        None => Ok(()),
+    }
+}
+
 /// [`http_get`], but restricting the request to a single data center via the
 /// SDK's `dc_restrict` API. Region-limited commands declare their region here; the
 /// SDK short-circuits a mismatched session with a unified error.
@@ -606,6 +619,7 @@ pub async fn http_get_dc(
     use longbridge::httpclient::Json;
     use reqwest::Method;
 
+    ensure_path_allowed(path)?;
     if verbose {
         let qs = params
             .iter()
@@ -649,6 +663,7 @@ pub async fn http_post_dc(
     use longbridge::httpclient::Json;
     use reqwest::Method;
 
+    ensure_path_allowed(path)?;
     if verbose {
         eprintln!("* POST {path}");
         eprintln!(

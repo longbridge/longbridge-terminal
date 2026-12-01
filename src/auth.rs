@@ -321,6 +321,66 @@ pub fn account_channel() -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Account channels of Longbridge Hong Kong accounts, compared lowercase.
+const HONG_KONG_ACCOUNT_CHANNELS: &[&str] = &["lb", "lb_hk"];
+
+/// The access token stored by `longbridge auth login`, if one can be read.
+fn stored_access_token() -> Option<String> {
+    let full = crate::secure_storage::EncryptedFileTokenStorage::load_full(&effective_client_id())?;
+    full["access_token"].as_str().map(str::to_owned)
+}
+
+/// The account channel named by an access token: the top-level `ac` claim,
+/// else `account_channel` inside the `sub` JSON, else a top-level
+/// `account_channel`. `None` when the token cannot be decoded or names none.
+///
+/// API-key tokens carry a prefix such as `hk_m_` on the header segment; the
+/// payload is still the second `.`-separated segment, so it decodes the same.
+pub fn account_channel_from_token(token: &str) -> Option<String> {
+    let claims = decode_jwt_payload(token)?;
+    let non_empty = |v: &serde_json::Value| {
+        v.as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    non_empty(&claims["ac"])
+        .or_else(|| {
+            let sub: serde_json::Value = serde_json::from_str(claims["sub"].as_str()?).ok()?;
+            non_empty(&sub["account_channel"])
+        })
+        .or_else(|| non_empty(&claims["account_channel"]))
+}
+
+/// Whether an account channel belongs to a Longbridge Hong Kong account.
+///
+/// `lb` and `lb_hk`, compared trimmed and case-insensitively. An unknown
+/// channel (`None`) counts as Hong Kong: the restriction fails closed.
+pub fn is_hong_kong_channel(channel: Option<&str>) -> bool {
+    channel.is_none_or(|c| {
+        let c = c.trim().to_ascii_lowercase();
+        c.is_empty() || HONG_KONG_ACCOUNT_CHANNELS.contains(&c.as_str())
+    })
+}
+
+/// Whether an access token belongs to a Longbridge Hong Kong account. A
+/// missing or undecodable token counts as Hong Kong, as [`is_hong_kong_channel`].
+pub fn is_hong_kong_token(token: Option<&str>) -> bool {
+    is_hong_kong_channel(token.and_then(account_channel_from_token).as_deref())
+}
+
+/// Whether the logged-in user is a Longbridge Hong Kong account, decided from
+/// the stored access token without any request.
+pub fn is_hong_kong_account() -> bool {
+    is_hong_kong_token(stored_access_token().as_deref())
+}
+
+/// Whether an access token is stored and readable, so a decision made from it
+/// reflects the account rather than a logged-out state.
+pub fn has_stored_access_token() -> bool {
+    stored_access_token().is_some()
+}
+
 /// Read the logged-in user's member id from the local access token.
 ///
 /// Decoded from the token rather than fetched, so callers pay no network round
@@ -1385,5 +1445,96 @@ mod auth_code_tests {
     fn a_sub_without_a_member_id_yields_none() {
         let sub = serde_json::json!({ "account_channel": "lb", "member_id": "" });
         assert_eq!(super::member_id_from_sub(&sub), None);
+    }
+}
+
+#[cfg(test)]
+mod hong_kong_channel_tests {
+    use base64::Engine as _;
+    use serde_json::json;
+
+    use super::*;
+
+    fn token_with(claims: &serde_json::Value) -> String {
+        let enc = |v: &serde_json::Value| {
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string())
+        };
+        format!("{}.{}.sig", enc(&json!({"alg": "HS256"})), enc(claims))
+    }
+
+    #[test]
+    fn hong_kong_channels_are_refused() {
+        for channel in ["lb", "lb_hk", "LB", " Lb_HK "] {
+            let token = token_with(&json!({ "ac": channel }));
+            assert!(
+                is_hong_kong_token(Some(&token)),
+                "channel `{channel}` is Hong Kong"
+            );
+        }
+    }
+
+    #[test]
+    fn other_channels_are_allowed() {
+        for channel in ["lb_sg", "lbsg", "lbus", "lb_us", "lb_papertrading"] {
+            let token = token_with(&json!({ "ac": channel }));
+            assert!(
+                !is_hong_kong_token(Some(&token)),
+                "channel `{channel}` is not Hong Kong"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_channel_counts_as_hong_kong() {
+        assert!(is_hong_kong_token(None), "no stored token");
+        assert!(is_hong_kong_token(Some("not-a-jwt")), "undecodable token");
+        assert!(
+            is_hong_kong_token(Some(&token_with(&json!({ "mid": 1 })))),
+            "token without a channel"
+        );
+        assert!(
+            is_hong_kong_token(Some(&token_with(&json!({ "ac": "  " })))),
+            "blank channel"
+        );
+    }
+
+    #[test]
+    fn channel_claim_precedence() {
+        let sub = json!({ "account_channel": "lb" }).to_string();
+        let ac_wins = token_with(&json!({ "ac": "lb_sg", "sub": sub, "account_channel": "lb" }));
+        assert_eq!(
+            account_channel_from_token(&ac_wins).as_deref(),
+            Some("lb_sg"),
+            "ac first"
+        );
+
+        let sub_sg = json!({ "account_channel": "lb_sg" }).to_string();
+        let from_sub = token_with(&json!({ "sub": sub_sg, "account_channel": "lb" }));
+        assert_eq!(
+            account_channel_from_token(&from_sub).as_deref(),
+            Some("lb_sg"),
+            "sub second"
+        );
+
+        let top_level = token_with(&json!({ "sub": "user-1", "account_channel": "lbus" }));
+        assert_eq!(
+            account_channel_from_token(&top_level).as_deref(),
+            Some("lbus"),
+            "top level last"
+        );
+    }
+
+    #[test]
+    fn api_key_prefix_on_the_header_is_ignored() {
+        let token = format!("hk_m_{}", token_with(&json!({ "ac": "lb_sg" })));
+        assert!(
+            !is_hong_kong_token(Some(&token)),
+            "prefixed lb_sg token is allowed"
+        );
+        let token = format!("hk_m_{}", token_with(&json!({ "ac": "lb" })));
+        assert!(
+            is_hong_kong_token(Some(&token)),
+            "prefixed lb token is refused"
+        );
     }
 }

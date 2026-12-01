@@ -781,6 +781,7 @@ pub enum Commands {
     /// A signal is a strategy's take on a security, triggered by a catalyst: it
     /// carries a headline, a summary, an outlook and conservative / benchmark /
     /// optimistic target prices.
+    /// Not available for Longbridge Hong Kong accounts.
     /// Example: longbridge signals --limit 10
     /// Example: longbridge signals --symbol 700.HK
     /// Example: longbridge signals --catalyst-type News --start 2026-08-01
@@ -822,6 +823,7 @@ pub enum Commands {
     ///
     /// Get the id from `longbridge signals`. Use `--format json` for the full
     /// analysis: fit scores, valuation scenarios and evidence sources.
+    /// Not available for Longbridge Hong Kong accounts.
     /// Example: longbridge signal `sign_992_1a00c9425c3_48ab`
     Signal {
         /// Signal id, e.g. `sign_992_1a00c9425c3_48ab`

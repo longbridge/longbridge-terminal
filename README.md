@@ -171,6 +171,8 @@ longbridge signal <signal_id>                    # One signal; --format json add
 longbridge facts AAPL.US [--limit 20]            # Fact (catalyst) events behind signals; --begin/--end for a time window
 ```
 
+`signals` and `signal` are not available for Longbridge Hong Kong accounts.
+
 ### News
 
 ```bash

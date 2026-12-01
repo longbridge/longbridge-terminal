@@ -13,6 +13,41 @@ use crate::utils::{datetime::fmt_rfc3339, text::truncate_width};
 /// one terminal line next to the other columns.
 const TITLE_WIDTH: usize = 60;
 
+/// The error for a signal command run by a Longbridge Hong Kong account:
+/// strategy signals are not offered to those accounts, on any route.
+pub(crate) fn hk_unavailable(command: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "`longbridge {command}` is not available for Longbridge Hong Kong accounts. \
+         There is no equivalent; do not retry."
+    )
+}
+
+/// Refuse `command` before any request when the decision says the account is
+/// a Longbridge Hong Kong one; see [`crate::auth::is_hong_kong_token`].
+pub(crate) fn ensure_signals_allowed(command: &str, is_hong_kong: bool) -> Result<()> {
+    if is_hong_kong {
+        Err(hk_unavailable(command))
+    } else {
+        Ok(())
+    }
+}
+
+/// The signal command a REST path belongs to: `signals` for `/v1/signals`,
+/// `signal` for `/v1/signals/<id>`. Lets the raw passthroughs (`serve`'s
+/// `api.get` / `api.post`) refuse the same routes the commands do.
+pub(crate) fn signal_command_for_path(path: &str) -> Option<&'static str> {
+    let path = path.split(['?', '#']).next().unwrap_or_default();
+    let path = path.trim().trim_end_matches('/');
+    let rest = path
+        .strip_prefix("/v1/signals")
+        .or_else(|| path.strip_prefix("v1/signals"))?;
+    match rest {
+        "" => Some("signals"),
+        _ if rest.starts_with('/') => Some("signal"),
+        _ => None,
+    }
+}
+
 fn signal_to_json(s: &Signal) -> serde_json::Value {
     serde_json::json!({
         "id": s.id,
@@ -59,6 +94,7 @@ pub async fn cmd_signals(
     offset: Option<i32>,
     format: &OutputFormat,
 ) -> Result<()> {
+    ensure_signals_allowed("signals", crate::auth::is_hong_kong_account())?;
     let opts = SignalsOptions {
         symbol_name: symbol,
         strategy_id,
@@ -121,6 +157,7 @@ pub async fn cmd_signals(
 
 /// Show one signal, including the strategy analysis behind it.
 pub async fn cmd_signal_detail(signal_id: String, format: &OutputFormat) -> Result<()> {
+    ensure_signals_allowed("signal", crate::auth::is_hong_kong_account())?;
     let s = crate::openapi::signal().signal(signal_id).await?;
 
     if matches!(format, OutputFormat::Json) {
@@ -267,7 +304,7 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
 
     match path.join(" ").as_str() {
         "signals" => Some(schema(
-            "Strategy signal list",
+            "Strategy signal list (not available for Longbridge Hong Kong accounts)",
             RootKind::Object,
             vec![
                 field("signals", "object[]", "Signals on this page"),
@@ -275,7 +312,7 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
             ],
         )),
         "signal" => Some(schema(
-            "Strategy signal detail",
+            "Strategy signal detail (not available for Longbridge Hong Kong accounts)",
             RootKind::Object,
             vec![
                 field("id", "string", "Signal ID"),
@@ -345,5 +382,38 @@ mod tests {
     #[test]
     fn empty_facts_remain_a_valid_json_array() {
         assert_eq!(facts_to_json(&[]), json!([]));
+    }
+
+    #[test]
+    fn hong_kong_accounts_are_refused_with_a_do_not_retry_message() {
+        let err = ensure_signals_allowed("signals", true).expect_err("Hong Kong is refused");
+        assert_eq!(
+            err.to_string(),
+            "`longbridge signals` is not available for Longbridge Hong Kong accounts. \
+             There is no equivalent; do not retry.",
+            "message names the command and says not to retry"
+        );
+        assert!(
+            ensure_signals_allowed("signal", false).is_ok(),
+            "other accounts pass"
+        );
+    }
+
+    #[test]
+    fn signal_routes_map_to_their_commands() {
+        assert_eq!(signal_command_for_path("/v1/signals"), Some("signals"));
+        assert_eq!(signal_command_for_path("/v1/signals/"), Some("signals"));
+        assert_eq!(
+            signal_command_for_path("/v1/signals?limit=1"),
+            Some("signals")
+        );
+        assert_eq!(signal_command_for_path("v1/signals"), Some("signals"));
+        assert_eq!(
+            signal_command_for_path("/v1/signals/sign_1"),
+            Some("signal")
+        );
+        assert_eq!(signal_command_for_path("/v1/signalsx"), None);
+        assert_eq!(signal_command_for_path("/v1/facts/security_facts"), None);
+        assert_eq!(signal_command_for_path("/v1/quote/signals"), None);
     }
 }

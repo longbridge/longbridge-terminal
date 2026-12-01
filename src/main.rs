@@ -388,6 +388,24 @@ async fn main() {
                 std::process::exit(1);
             }
         }
+        // Strategy signals are not offered to Longbridge Hong Kong accounts.
+        // The account is read from the stored token, so the refusal needs no
+        // request; a logged-out user goes on to the login prompt instead, and
+        // the command checks again once signed in.
+        Some(cli::Commands::Signals { .. } | cli::Commands::Signal { .. })
+            if auth::has_stored_access_token() =>
+        {
+            let name = if matches!(cli.command, Some(cli::Commands::Signals { .. })) {
+                "signals"
+            } else {
+                "signal"
+            };
+            if let Err(e) = cli::signal::ensure_signals_allowed(name, auth::is_hong_kong_account())
+            {
+                print_cli_error(&e, &cli.format, &command);
+                std::process::exit(1);
+            }
+        }
         _ => {}
     }
 
