@@ -13,11 +13,12 @@ use crate::utils::{datetime::fmt_rfc3339, text::truncate_width};
 /// one terminal line next to the other columns.
 const TITLE_WIDTH: usize = 60;
 
-/// The error for a signal command run by a Longbridge Hong Kong account:
-/// strategy signals are not offered to those accounts, on any route.
-pub(crate) fn hk_unavailable(command: &str) -> anyhow::Error {
+/// The error for a signal command the account may not use: strategy signals
+/// are not offered to Longbridge Hong Kong accounts, on any route. The wording
+/// stays neutral, since the account is inferred from the token.
+pub(crate) fn signals_unavailable(command: &str) -> anyhow::Error {
     anyhow::anyhow!(
-        "`longbridge {command}` is not available for Longbridge Hong Kong accounts. \
+        "`longbridge {command}` is not available for this account. \
          There is no equivalent; do not retry."
     )
 }
@@ -26,24 +27,49 @@ pub(crate) fn hk_unavailable(command: &str) -> anyhow::Error {
 /// a Longbridge Hong Kong one; see [`crate::auth::is_hong_kong_token`].
 pub(crate) fn ensure_signals_allowed(command: &str, is_hong_kong: bool) -> Result<()> {
     if is_hong_kong {
-        Err(hk_unavailable(command))
+        Err(signals_unavailable(command))
     } else {
         Ok(())
     }
 }
 
+/// Path segments of a REST path as the gateway would resolve it: query and
+/// fragment dropped, percent-encoding decoded (repeatedly, so a double-encoded
+/// path cannot slip through), empty and `.` segments dropped, `..` applied.
+fn normalized_segments(path: &str) -> Vec<String> {
+    let mut path = path.split(['?', '#']).next().unwrap_or_default().to_owned();
+    for _ in 0..4 {
+        let decoded = percent_encoding::percent_decode_str(&path)
+            .decode_utf8_lossy()
+            .into_owned();
+        if decoded == path {
+            break;
+        }
+        path = decoded;
+    }
+    let path = path.split(['?', '#']).next().unwrap_or_default();
+    let mut segments: Vec<String> = Vec::new();
+    for segment in path.split(['/', '\\']).map(str::trim) {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            s => segments.push(s.to_ascii_lowercase()),
+        }
+    }
+    segments
+}
+
 /// The signal command a REST path belongs to: `signals` for `/v1/signals`,
 /// `signal` for `/v1/signals/<id>`. Lets the raw passthroughs (`serve`'s
-/// `api.get` / `api.post`) refuse the same routes the commands do.
+/// `api.get` / `api.post`) refuse the same routes the commands do. The path
+/// is normalized first, so `/v1/./signals`, `//v1/signals` or `/v1/%73ignals`
+/// match too.
 pub(crate) fn signal_command_for_path(path: &str) -> Option<&'static str> {
-    let path = path.split(['?', '#']).next().unwrap_or_default();
-    let path = path.trim().trim_end_matches('/');
-    let rest = path
-        .strip_prefix("/v1/signals")
-        .or_else(|| path.strip_prefix("v1/signals"))?;
-    match rest {
-        "" => Some("signals"),
-        _ if rest.starts_with('/') => Some("signal"),
+    match normalized_segments(path).as_slice() {
+        [v1, signals] if v1 == "v1" && signals == "signals" => Some("signals"),
+        [v1, signals, _, ..] if v1 == "v1" && signals == "signals" => Some("signal"),
         _ => None,
     }
 }
@@ -385,11 +411,11 @@ mod tests {
     }
 
     #[test]
-    fn hong_kong_accounts_are_refused_with_a_do_not_retry_message() {
+    fn refusal_is_neutral_and_says_not_to_retry() {
         let err = ensure_signals_allowed("signals", true).expect_err("Hong Kong is refused");
         assert_eq!(
             err.to_string(),
-            "`longbridge signals` is not available for Longbridge Hong Kong accounts. \
+            "`longbridge signals` is not available for this account. \
              There is no equivalent; do not retry.",
             "message names the command and says not to retry"
         );
@@ -400,20 +426,56 @@ mod tests {
     }
 
     #[test]
-    fn signal_routes_map_to_their_commands() {
-        assert_eq!(signal_command_for_path("/v1/signals"), Some("signals"));
-        assert_eq!(signal_command_for_path("/v1/signals/"), Some("signals"));
-        assert_eq!(
-            signal_command_for_path("/v1/signals?limit=1"),
-            Some("signals")
-        );
-        assert_eq!(signal_command_for_path("v1/signals"), Some("signals"));
-        assert_eq!(
-            signal_command_for_path("/v1/signals/sign_1"),
-            Some("signal")
-        );
-        assert_eq!(signal_command_for_path("/v1/signalsx"), None);
-        assert_eq!(signal_command_for_path("/v1/facts/security_facts"), None);
-        assert_eq!(signal_command_for_path("/v1/quote/signals"), None);
+    fn signal_route_variants_are_all_recognised() {
+        for path in [
+            "/v1/signals",
+            "v1/signals",
+            "/v1/signals/",
+            "/v1/signals?x=1",
+            "/v1/./signals",
+            "/v1/x/../signals",
+            "//v1/signals",
+            "/v1//signals",
+            "/v1/%73ignals",
+            "/v1/%2573ignals",
+            "/V1/Signals",
+            "/v1/signals%3Fx=1",
+        ] {
+            assert_eq!(
+                signal_command_for_path(path),
+                Some("signals"),
+                "`{path}` is the signal list"
+            );
+        }
+        for path in [
+            "/v1/signals/sign_1",
+            "/v1/signals/sign_1?x=1",
+            "/v1/./signals/sign_1/",
+            "/v1/%73ignals%2Fsign_1",
+        ] {
+            assert_eq!(
+                signal_command_for_path(path),
+                Some("signal"),
+                "`{path}` is a signal detail"
+            );
+        }
+    }
+
+    #[test]
+    fn other_routes_pass() {
+        for path in [
+            "/v1/security_facts",
+            "/v1/facts/security_facts",
+            "/v1/signalsx",
+            "/v1/quote/signals",
+            "/v1/signals/../quote",
+            "/v2/signals",
+        ] {
+            assert_eq!(
+                signal_command_for_path(path),
+                None,
+                "`{path}` is not a signal route"
+            );
+        }
     }
 }
