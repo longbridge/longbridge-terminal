@@ -599,12 +599,16 @@ fn backoff_delay(message: &str) -> std::time::Duration {
 /// (`serve`'s `api.get` / `api.post`) reach these routes by path, so the check
 /// sits here rather than only on the commands. `is_hong_kong` is only asked
 /// for a signal route, so other requests never read the token for it.
-fn ensure_path_allowed<F>(path: &str, is_hong_kong: F) -> Result<()>
+///
+/// Judged on the URL the request is sent to — `base_url` followed by `path` —
+/// so a path that would leave the base URL's host or port, or that does not
+/// start with `/`, is refused for every account.
+fn ensure_path_allowed<F>(base_url: &str, path: &str, is_hong_kong: F) -> Result<()>
 where
     F: FnOnce() -> bool,
 {
-    match super::signal::signal_command_for_path(path) {
-        Some(command) => super::signal::ensure_signals_allowed(command, is_hong_kong()),
+    match crate::cli::signal::signal_command_for_request(base_url, path)? {
+        Some(command) => crate::cli::signal::ensure_signals_allowed(command, is_hong_kong()),
         None => Ok(()),
     }
 }
@@ -620,6 +624,7 @@ pub async fn http_get_dc(
 ) -> Result<serde_json::Value> {
     get_with(
         crate::openapi::http_client(),
+        crate::openapi::http_base_url(),
         path,
         params,
         dc_restrict,
@@ -629,11 +634,13 @@ pub async fn http_get_dc(
     .await
 }
 
-/// [`http_get_dc`] on a given client, with the account decision passed in.
+/// [`http_get_dc`] on a given client and its base URL, with the account
+/// decision passed in.
 /// The path check comes first, so nothing reaches the network for a refused
 /// route.
 async fn get_with<F>(
     client: &longbridge::httpclient::HttpClient,
+    base_url: &str,
     path: &str,
     params: &[(&str, &str)],
     dc_restrict: Option<longbridge::DcRegion>,
@@ -646,7 +653,7 @@ where
     use longbridge::httpclient::Json;
     use reqwest::Method;
 
-    ensure_path_allowed(path, is_hong_kong)?;
+    ensure_path_allowed(base_url, path, is_hong_kong)?;
     if verbose {
         let qs = params
             .iter()
@@ -688,6 +695,7 @@ pub async fn http_post_dc(
 ) -> Result<serde_json::Value> {
     post_with(
         crate::openapi::http_client(),
+        crate::openapi::http_base_url(),
         path,
         body,
         dc_restrict,
@@ -700,6 +708,7 @@ pub async fn http_post_dc(
 /// The send half of [`http_post_dc`], on a given client; see [`get_with`].
 async fn post_with<F>(
     client: &longbridge::httpclient::HttpClient,
+    base_url: &str,
     path: &str,
     body: serde_json::Value,
     dc_restrict: Option<longbridge::DcRegion>,
@@ -712,7 +721,7 @@ where
     use longbridge::httpclient::Json;
     use reqwest::Method;
 
-    ensure_path_allowed(path, is_hong_kong)?;
+    ensure_path_allowed(base_url, path, is_hong_kong)?;
     if verbose {
         eprintln!("* POST {path}");
         eprintln!(
@@ -800,6 +809,7 @@ mod signal_path_guard_tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
+    use crate::cli::signal::test_samples::{INVALID_PATHS, OTHER_ROUTES, SIGNAL_ROUTES};
 
     /// A local HTTP server that counts the requests it receives and answers
     /// each with an empty `OpenAPI` success body.
@@ -837,8 +847,13 @@ mod signal_path_guard_tests {
         (url, count)
     }
 
+    /// A test token for an `lb_sg` (Singapore) account: an SDK that reads the
+    /// channel from the token must not take it for a Hong Kong one.
+    /// Header `{"alg":"HS256"}`, claims `{"ac":"lb_sg"}`.
+    const LB_SG_TOKEN: &str = "eyJhbGciOiJIUzI1NiJ9.eyJhYyI6ImxiX3NnIn0.sig";
+
     fn client_for(url: &str) -> longbridge::httpclient::HttpClient {
-        let oauth = longbridge::oauth::OAuth::from_token("test-token");
+        let oauth = longbridge::oauth::OAuth::from_token(LB_SG_TOKEN);
         longbridge::httpclient::HttpClient::new(
             longbridge::httpclient::HttpClientConfig::from_oauth(oauth).http_url(url),
         )
@@ -853,27 +868,50 @@ mod signal_path_guard_tests {
     async fn refused_signal_routes_send_no_request() {
         let (url, count) = spawn_counting_server().await;
         let client = client_for(&url);
-        for path in [
-            "/v1/signals",
-            "/v1/signals/x%2F..%2F..",
-            "/v1%2Fsignals",
-            "/v1/signals%2F",
-            "/v1%5Csignals",
-            "/v1\\signals",
-            "/v1/sig\tnals",
-            "/V1/SIGNALS",
-            "/v1/signals;x=1",
-        ] {
-            let err = get_with(&client, path, &[], None, false, || true)
+        for path in SIGNAL_ROUTES {
+            let err = get_with(&client, &url, path, &[], None, false, || true)
                 .await
                 .expect_err("GET of a signal route is refused");
+            let message = err.to_string();
             assert!(
-                err.to_string().contains("not available for this account"),
+                message.ends_with(
+                    "is not available for this account. There is no alternative; do not retry."
+                ),
                 "`{path}` is refused with the neutral message, got: {err}"
             );
-            post_with(&client, path, serde_json::json!({}), None, false, || true)
+            post_with(
+                &client,
+                &url,
+                path,
+                serde_json::json!({}),
+                None,
+                false,
+                || true,
+            )
+            .await
+            .expect_err("POST of a signal route is refused");
+        }
+        for path in INVALID_PATHS {
+            for is_hong_kong in [true, false] {
+                let err = get_with(&client, &url, path, &[], None, false, || is_hong_kong)
+                    .await
+                    .expect_err("GET of a path off the base URL is refused");
+                assert!(
+                    err.to_string().contains("is not a valid API path"),
+                    "`{path}` is refused for every account, got: {err}"
+                );
+                post_with(
+                    &client,
+                    &url,
+                    path,
+                    serde_json::json!({}),
+                    None,
+                    false,
+                    || is_hong_kong,
+                )
                 .await
-                .expect_err("POST of a signal route is refused");
+                .expect_err("POST of a path off the base URL is refused");
+            }
         }
         assert_eq!(
             count.load(Ordering::SeqCst),
@@ -881,11 +919,18 @@ mod signal_path_guard_tests {
             "no request reaches the server for a refused route"
         );
 
-        let _ = get_with(&client, "/v1/security_facts", &[], None, false, || true).await;
-        let _ = get_with(&client, "/v1/signals", &[], None, false, || false).await;
+        assert!(
+            !crate::auth::is_hong_kong_token(Some(LB_SG_TOKEN)),
+            "the test token is not a Hong Kong one"
+        );
+        let is_hong_kong = || crate::auth::is_hong_kong_token(Some(LB_SG_TOKEN));
+        for path in OTHER_ROUTES {
+            let _ = get_with(&client, &url, path, &[], None, false, || true).await;
+        }
+        let _ = get_with(&client, &url, "/v1/signals", &[], None, false, is_hong_kong).await;
         assert_eq!(
             count.load(Ordering::SeqCst),
-            2,
+            OTHER_ROUTES.len() + 1,
             "allowed requests on the same client do reach the server"
         );
     }

@@ -85,6 +85,7 @@ tracing-subscriber = { version = "0.3.17", features = [
 ] }
 tui-input = "0.15"
 unicode-width = "0.1.11"
+url = "2"
 bitflags = "2.10.0"
 async-trait = "0.1"
 regex = "1.12.3"

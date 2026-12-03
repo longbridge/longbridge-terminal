@@ -2,6 +2,8 @@ use anyhow::Result;
 use longbridge::signal::{
     SecurityFact, SecurityFactsOptions, Signal, SignalsOptions, SignalsResponse,
 };
+use percent_encoding::percent_decode_str;
+use url::Url;
 
 use super::{
     output::{parse_datetime_end, parse_datetime_start, print_table},
@@ -19,7 +21,7 @@ const TITLE_WIDTH: usize = 60;
 pub(crate) fn signals_unavailable(command: &str) -> anyhow::Error {
     anyhow::anyhow!(
         "`longbridge {command}` is not available for this account. \
-         There is no equivalent; do not retry."
+         There is no alternative; do not retry."
     )
 }
 
@@ -87,17 +89,85 @@ fn signal_command_for_segments(segments: &[String]) -> Option<&'static str> {
     }
 }
 
-/// The signal command a REST path belongs to: `signals` for `/v1/signals`,
-/// `signal` for `/v1/signals/<id>`. Lets the raw passthroughs (`serve`'s
-/// `api.get` / `api.post`) refuse the same routes the commands do.
+/// The signal command a REST path belongs to by the segment rules above:
+/// `signals` for `/v1/signals`, `signal` for `/v1/signals/<id>`.
 ///
 /// Matched twice — on the path as sent and on its fully decoded form — and a
 /// hit on either refuses. Matching only the decoded form would let
 /// `/v1/signals/x%2F..%2F..` through: decoded, its `..` climb out of
 /// `/v1/signals`, but it is sent as is and the server need not decode `%2F`.
+///
+/// Only an extra check next to [`signal_command_for_url_path`], which looks at
+/// the URL actually sent; this one also catches spellings a server may fold
+/// into the signal routes (`//v1/signals`, `/v1/signals;x=1`, `/v1%5Csignals`).
 pub(crate) fn signal_command_for_path(path: &str) -> Option<&'static str> {
     signal_command_for_segments(&path_segments(path))
         .or_else(|| signal_command_for_segments(&path_segments(&fully_decoded(path))))
+}
+
+/// The signal command the path of a final request URL belongs to, compared
+/// lowercase as sent and after each round of percent-decoding (at most
+/// [`MAX_PERCENT_DECODES`]): `signals` for `/v1/signals` (or `/v1/signals/`),
+/// `signal` for anything under `/v1/signals/`.
+fn signal_command_for_url_path(path: &str) -> Option<&'static str> {
+    let mut current = path.to_owned();
+    for _ in 0..=MAX_PERCENT_DECODES {
+        let lower = current.to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix("/v1/signals") {
+            if rest.is_empty() || rest == "/" {
+                return Some("signals");
+            }
+            if rest.starts_with('/') {
+                return Some("signal");
+            }
+        }
+        let decoded = percent_decode_str(&current)
+            .decode_utf8_lossy()
+            .into_owned();
+        if decoded == current {
+            break;
+        }
+        current = decoded;
+    }
+    None
+}
+
+/// The error for a raw request path that does not stay on the API host. Not
+/// tied to an account: such a path is refused for everyone.
+fn invalid_request_path(path: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "`{path}` is not a valid API path. \
+         A path must start with `/` and stay on the API host; do not retry."
+    )
+}
+
+/// The signal command a raw request for `path` on `base_url` reaches, judged
+/// on the URL actually sent rather than on `path` alone.
+///
+/// The SDK sends to `format!("{base_url}{path}")`, parsed by `reqwest` with
+/// the `url` crate; the same is done here, so `:443/v1/signals` or
+/// `@host/v1/signals` resolve to what the server sees. A path that does not
+/// start with `/`, does not parse, or lands on another scheme, host or port is
+/// an error for every account. Otherwise the final URL's path is matched by
+/// [`signal_command_for_url_path`], and `path` itself by
+/// [`signal_command_for_path`]; a hit on either is a signal route.
+pub(crate) fn signal_command_for_request(
+    base_url: &str,
+    path: &str,
+) -> Result<Option<&'static str>> {
+    if !path.starts_with('/') {
+        return Err(invalid_request_path(path));
+    }
+    let base = Url::parse(base_url).map_err(|_| invalid_request_path(path))?;
+    let target =
+        Url::parse(&format!("{base_url}{path}")).map_err(|_| invalid_request_path(path))?;
+    if target.scheme() != base.scheme()
+        || target.host_str() != base.host_str()
+        || target.port_or_known_default() != base.port_or_known_default()
+    {
+        return Err(invalid_request_path(path));
+    }
+    Ok(signal_command_for_url_path(target.path()).or_else(|| signal_command_for_path(path)))
 }
 
 fn signal_to_json(s: &Signal) -> serde_json::Value {
@@ -413,6 +483,64 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
     }
 }
 
+/// Request paths shared by the refusal tests here and in `api.rs`.
+#[cfg(test)]
+pub(crate) mod test_samples {
+    /// Spellings of the signal routes, each refused for a Hong Kong account.
+    pub(crate) const SIGNAL_ROUTES: &[&str] = &[
+        "/v1/signals",
+        "/v1/signals/",
+        "/v1/signals?x=1",
+        "/v1/signals;x=1",
+        "/v1/./signals",
+        "/v1/x/../signals",
+        "//v1/signals",
+        "/v1//signals",
+        "/v1/%73ignals",
+        "/v1/%2573ignals",
+        "/v1/%252573ignals",
+        "/V1/Signals",
+        "/V1/SIGNALS",
+        "/v1/signals%3Fx=1",
+        "/v1%2Fsignals",
+        "/v1/signals%2F",
+        "/v1%5Csignals",
+        "/v1\\signals",
+        "/v1/sig\tnals",
+        "/v1/sig\nnals\r",
+        "/v1/signals/sign_1",
+        "/v1/signals/sign_1?x=1",
+        "/v1/./signals/sign_1/",
+        "/v1/%73ignals%2Fsign_1",
+        "/v1/signals/x%2F..%2F..",
+        "/v1/signals/x%252F..%252F..",
+        "/v1/signals/..;/x",
+        "/v1/signals/%20../x",
+    ];
+
+    /// Paths that do not start with `/`: refused for every account, since
+    /// glued to the base URL they can reach a different host, port or route.
+    pub(crate) const INVALID_PATHS: &[&str] = &[
+        "v1/signals",
+        ":443/v1/signals",
+        "@openapi.longbridge.com/v1/signals",
+        ".evil.example/v1/quote",
+        "",
+    ];
+
+    /// Routes that are not signal routes and stay allowed.
+    pub(crate) const OTHER_ROUTES: &[&str] = &[
+        "/v1/security_facts",
+        "/v1/security_facts?q=signals",
+        "/v1/security_facts?q=%2Fv1%2Fsignals",
+        "/v1/facts/security_facts",
+        "/v1/signalsx",
+        "/v1/quote/signals",
+        "/v1/signals/../quote",
+        "/v2/signals",
+    ];
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,8 +570,15 @@ mod tests {
         assert_eq!(
             err.to_string(),
             "`longbridge signals` is not available for this account. \
-             There is no equivalent; do not retry.",
+             There is no alternative; do not retry.",
             "message names the command and says not to retry"
+        );
+        let err = ensure_signals_allowed("signal", true).expect_err("Hong Kong is refused");
+        assert_eq!(
+            err.to_string(),
+            "`longbridge signal` is not available for this account. \
+             There is no alternative; do not retry.",
+            "the detail command reads the same way"
         );
         assert!(
             ensure_signals_allowed("signal", false).is_ok(),
@@ -451,66 +586,70 @@ mod tests {
         );
     }
 
+    use super::test_samples::{INVALID_PATHS, OTHER_ROUTES, SIGNAL_ROUTES};
+
+    const BASE: &str = "https://openapi.longbridge.com";
+
     #[test]
-    fn signal_route_variants_are_all_recognised() {
-        for path in [
-            "/v1/signals",
-            "v1/signals",
-            "/v1/signals/",
-            "/v1/signals?x=1",
-            "/v1/signals;x=1",
-            "/v1/./signals",
-            "/v1/x/../signals",
-            "//v1/signals",
-            "/v1//signals",
-            "/v1/%73ignals",
-            "/v1/%2573ignals",
-            "/v1/%252573ignals",
-            "/V1/Signals",
-            "/V1/SIGNALS",
-            "/v1/signals%3Fx=1",
-            "/v1%2Fsignals",
-            "/v1/signals%2F",
-            "/v1%5Csignals",
-            "/v1\\signals",
-            "/v1/sig\tnals",
-            "/v1/sig\nnals\r",
-        ] {
+    fn signal_routes_are_recognised_on_the_final_url() {
+        for path in SIGNAL_ROUTES {
             assert!(
-                signal_command_for_path(path).is_some(),
+                signal_command_for_request(BASE, path)
+                    .expect("a path starting with `/` stays on the host")
+                    .is_some(),
                 "`{path}` is a signal route"
             );
         }
-        for path in [
-            "/v1/signals/sign_1",
-            "/v1/signals/sign_1?x=1",
-            "/v1/./signals/sign_1/",
-            "/v1/%73ignals%2Fsign_1",
-            "/v1/signals/x%2F..%2F..",
-            "/v1/signals/x%252F..%252F..",
+        for (path, command) in [
+            ("/v1/signals", "signals"),
+            ("/v1/signals/", "signals"),
+            ("/V1/SIGNALS?x=1", "signals"),
+            ("/v1/signals/sign_1", "signal"),
+            ("/v1/%73ignals%2Fsign_1", "signal"),
+            ("/v1/signals/..;/x", "signal"),
+            ("/v1/signals/%20../x", "signal"),
         ] {
             assert_eq!(
-                signal_command_for_path(path),
-                Some("signal"),
-                "`{path}` is a signal detail"
+                signal_command_for_request(BASE, path).expect("valid path"),
+                Some(command),
+                "`{path}` is `{command}`"
             );
         }
     }
 
     #[test]
+    fn dot_like_segments_the_parser_keeps_stay_in_signals() {
+        for path in ["/v1/signals/..;/x", "/v1/signals/%20../x"] {
+            let url = Url::parse(&format!("{BASE}{path}")).expect("parses");
+            assert!(
+                url.path().starts_with("/v1/signals/"),
+                "the parser keeps `{path}` under /v1/signals/, got {}",
+                url.path()
+            );
+        }
+    }
+
+    #[test]
+    fn paths_off_the_base_url_are_refused_for_everyone() {
+        for path in INVALID_PATHS {
+            let err = signal_command_for_request(BASE, path)
+                .expect_err("a path not starting with `/` is refused");
+            assert!(
+                err.to_string().contains("is not a valid API path"),
+                "`{path}` is refused as invalid, got: {err}"
+            );
+        }
+        assert!(
+            signal_command_for_request("not a url", "/v1/quote").is_err(),
+            "an unparsable base URL refuses rather than guesses"
+        );
+    }
+
+    #[test]
     fn other_routes_pass() {
-        for path in [
-            "/v1/security_facts",
-            "/v1/security_facts?q=signals",
-            "/v1/security_facts?q=%2Fv1%2Fsignals",
-            "/v1/facts/security_facts",
-            "/v1/signalsx",
-            "/v1/quote/signals",
-            "/v1/signals/../quote",
-            "/v2/signals",
-        ] {
+        for path in OTHER_ROUTES {
             assert_eq!(
-                signal_command_for_path(path),
+                signal_command_for_request(BASE, path).expect("valid path"),
                 None,
                 "`{path}` is not a signal route"
             );
