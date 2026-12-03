@@ -327,24 +327,56 @@ fn stored_access_token() -> Option<String> {
     full["access_token"].as_str().map(str::to_owned)
 }
 
-/// The account channel named by an access token: the top-level `ac` claim,
-/// else `account_channel` inside the `sub` JSON, else a top-level
-/// `account_channel`, trimmed. `None` when the token cannot be decoded or
-/// names none.
-pub fn account_channel_from_token(token: &str) -> Option<String> {
-    let claims = decode_jwt_payload(token)?;
+/// Every account-channel claim an access token makes, in precedence order:
+/// the top-level `ac`, `account_channel` inside the `sub` JSON, then a
+/// top-level `account_channel`. Trimmed; blank claims are left out, and an
+/// undecodable token makes none.
+fn account_channel_claims(token: &str) -> Vec<String> {
+    let Some(claims) = decode_jwt_payload(token) else {
+        return Vec::new();
+    };
     let non_empty = |v: &serde_json::Value| {
         v.as_str()
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
     };
-    non_empty(&claims["ac"])
-        .or_else(|| {
-            let sub: serde_json::Value = serde_json::from_str(claims["sub"].as_str()?).ok()?;
-            non_empty(&sub["account_channel"])
-        })
-        .or_else(|| non_empty(&claims["account_channel"]))
+    let sub = claims["sub"]
+        .as_str()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+    [
+        non_empty(&claims["ac"]),
+        sub.as_ref()
+            .and_then(|sub| non_empty(&sub["account_channel"])),
+        non_empty(&claims["account_channel"]),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The account channel named by an access token: the first of
+/// [`account_channel_claims`]. `None` when the token cannot be decoded or
+/// names none. This is the value sent as `account_channel` on requests.
+pub fn account_channel_from_token(token: &str) -> Option<String> {
+    account_channel_claims(token).into_iter().next()
+}
+
+/// Whether an access token belongs to a paper-trading account: every channel
+/// claim it makes names `papertrading`. Claims that disagree, or no claim at
+/// all, count as a real-money account — the label must never call real money
+/// simulated.
+pub fn is_papertrading_token(token: &str) -> bool {
+    let claims = account_channel_claims(token);
+    !claims.is_empty()
+        && claims
+            .iter()
+            .all(|c| c.to_ascii_lowercase().contains("papertrading"))
+}
+
+/// [`is_papertrading_token`] for the stored access token.
+pub fn is_papertrading_account() -> bool {
+    stored_access_token().is_some_and(|t| is_papertrading_token(&t))
 }
 
 /// Read the logged-in user's `account_channel` from the local access token,
@@ -1569,6 +1601,53 @@ mod hong_kong_channel_tests {
             account_channel_from_token(&top_level).as_deref(),
             Some("lbus"),
             "top level last"
+        );
+    }
+
+    #[test]
+    fn papertrading_needs_every_claim_to_agree() {
+        let paper = "lb_papertrading";
+        let cases = [
+            ("ac only", json!({ "ac": paper }), true),
+            ("sub only", json!({ "sub": sub_with(paper) }), true),
+            ("top level only", json!({ "account_channel": paper }), true),
+            (
+                "all three agree",
+                json!({ "ac": paper, "sub": sub_with(paper), "account_channel": paper }),
+                true,
+            ),
+            ("case-insensitive", json!({ "ac": "LB_PaperTrading" }), true),
+            (
+                "ac paper, sub live",
+                json!({ "ac": paper, "sub": sub_with("lb") }),
+                false,
+            ),
+            (
+                "ac live, sub paper",
+                json!({ "ac": "lb", "sub": sub_with(paper) }),
+                false,
+            ),
+            (
+                "ac paper, top level live",
+                json!({ "ac": paper, "account_channel": "lb_sg" }),
+                false,
+            ),
+            ("live", json!({ "ac": "lb" }), false),
+            ("no channel", json!({ "mid": 1 }), false),
+        ];
+        for (name, claims, expected) in cases {
+            assert_eq!(
+                is_papertrading_token(&token_with(&claims)),
+                expected,
+                "{name}"
+            );
+        }
+        assert!(!is_papertrading_token("not-a-jwt"), "undecodable is live");
+        let mixed = token_with(&json!({ "ac": "lb", "sub": sub_with(paper) }));
+        assert_eq!(
+            account_channel_from_token(&mixed).as_deref(),
+            Some("lb"),
+            "the request channel stays ac-first"
         );
     }
 

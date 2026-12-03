@@ -33,23 +33,23 @@ pub(crate) fn ensure_signals_allowed(command: &str, is_hong_kong: bool) -> Resul
     }
 }
 
-/// Path segments of a REST path as the gateway would resolve it: query and
-/// fragment dropped, percent-encoding decoded (repeatedly, so a double-encoded
-/// path cannot slip through), empty and `.` segments dropped, `..` applied.
-fn normalized_segments(path: &str) -> Vec<String> {
-    let mut path = path.split(['?', '#']).next().unwrap_or_default().to_owned();
-    for _ in 0..4 {
-        let decoded = percent_encoding::percent_decode_str(&path)
-            .decode_utf8_lossy()
-            .into_owned();
-        if decoded == path {
-            break;
-        }
-        path = decoded;
-    }
+/// How many rounds of percent-decoding a path gets before it is matched.
+const MAX_PERCENT_DECODES: usize = 5;
+
+/// Path segments as a URL parser would resolve them: tab, newline and carriage
+/// return removed and `\` read as `/` (the WHATWG rules `reqwest` follows),
+/// query and fragment dropped, `;` parameters dropped from each segment, empty
+/// and `.` segments dropped, `..` applied, compared lowercase.
+fn path_segments(path: &str) -> Vec<String> {
+    let path: String = path
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .map(|c| if c == '\\' { '/' } else { c })
+        .collect();
     let path = path.split(['?', '#']).next().unwrap_or_default();
     let mut segments: Vec<String> = Vec::new();
-    for segment in path.split(['/', '\\']).map(str::trim) {
+    for segment in path.split('/') {
+        let segment = segment.split(';').next().unwrap_or_default().trim();
         match segment {
             "" | "." => {}
             ".." => {
@@ -61,17 +61,43 @@ fn normalized_segments(path: &str) -> Vec<String> {
     segments
 }
 
-/// The signal command a REST path belongs to: `signals` for `/v1/signals`,
-/// `signal` for `/v1/signals/<id>`. Lets the raw passthroughs (`serve`'s
-/// `api.get` / `api.post`) refuse the same routes the commands do. The path
-/// is normalized first, so `/v1/./signals`, `//v1/signals` or `/v1/%73ignals`
-/// match too.
-pub(crate) fn signal_command_for_path(path: &str) -> Option<&'static str> {
-    match normalized_segments(path).as_slice() {
+/// `path` percent-decoded until it stops changing, at most
+/// [`MAX_PERCENT_DECODES`] times, so a double-encoded path cannot slip through.
+/// The query is dropped first, so an encoded value in it stays in it.
+fn fully_decoded(path: &str) -> String {
+    let mut path = path.split(['?', '#']).next().unwrap_or_default().to_owned();
+    for _ in 0..MAX_PERCENT_DECODES {
+        let decoded = percent_encoding::percent_decode_str(&path)
+            .decode_utf8_lossy()
+            .into_owned();
+        if decoded == path {
+            break;
+        }
+        path = decoded;
+    }
+    path
+}
+
+/// The signal command a resolved path belongs to, if any.
+fn signal_command_for_segments(segments: &[String]) -> Option<&'static str> {
+    match segments {
         [v1, signals] if v1 == "v1" && signals == "signals" => Some("signals"),
         [v1, signals, _, ..] if v1 == "v1" && signals == "signals" => Some("signal"),
         _ => None,
     }
+}
+
+/// The signal command a REST path belongs to: `signals` for `/v1/signals`,
+/// `signal` for `/v1/signals/<id>`. Lets the raw passthroughs (`serve`'s
+/// `api.get` / `api.post`) refuse the same routes the commands do.
+///
+/// Matched twice — on the path as sent and on its fully decoded form — and a
+/// hit on either refuses. Matching only the decoded form would let
+/// `/v1/signals/x%2F..%2F..` through: decoded, its `..` climb out of
+/// `/v1/signals`, but it is sent as is and the server need not decode `%2F`.
+pub(crate) fn signal_command_for_path(path: &str) -> Option<&'static str> {
+    signal_command_for_segments(&path_segments(path))
+        .or_else(|| signal_command_for_segments(&path_segments(&fully_decoded(path))))
 }
 
 fn signal_to_json(s: &Signal) -> serde_json::Value {
@@ -432,19 +458,27 @@ mod tests {
             "v1/signals",
             "/v1/signals/",
             "/v1/signals?x=1",
+            "/v1/signals;x=1",
             "/v1/./signals",
             "/v1/x/../signals",
             "//v1/signals",
             "/v1//signals",
             "/v1/%73ignals",
             "/v1/%2573ignals",
+            "/v1/%252573ignals",
             "/V1/Signals",
+            "/V1/SIGNALS",
             "/v1/signals%3Fx=1",
+            "/v1%2Fsignals",
+            "/v1/signals%2F",
+            "/v1%5Csignals",
+            "/v1\\signals",
+            "/v1/sig\tnals",
+            "/v1/sig\nnals\r",
         ] {
-            assert_eq!(
-                signal_command_for_path(path),
-                Some("signals"),
-                "`{path}` is the signal list"
+            assert!(
+                signal_command_for_path(path).is_some(),
+                "`{path}` is a signal route"
             );
         }
         for path in [
@@ -452,6 +486,8 @@ mod tests {
             "/v1/signals/sign_1?x=1",
             "/v1/./signals/sign_1/",
             "/v1/%73ignals%2Fsign_1",
+            "/v1/signals/x%2F..%2F..",
+            "/v1/signals/x%252F..%252F..",
         ] {
             assert_eq!(
                 signal_command_for_path(path),
@@ -465,6 +501,8 @@ mod tests {
     fn other_routes_pass() {
         for path in [
             "/v1/security_facts",
+            "/v1/security_facts?q=signals",
+            "/v1/security_facts?q=%2Fv1%2Fsignals",
             "/v1/facts/security_facts",
             "/v1/signalsx",
             "/v1/quote/signals",

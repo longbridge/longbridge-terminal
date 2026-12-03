@@ -597,12 +597,14 @@ fn backoff_delay(message: &str) -> std::time::Duration {
 /// Refuse a raw request to the strategy-signal routes from a Longbridge Hong
 /// Kong account, as the `signals` / `signal` commands do. Raw passthroughs
 /// (`serve`'s `api.get` / `api.post`) reach these routes by path, so the check
-/// sits here rather than only on the commands.
-fn ensure_path_allowed(path: &str) -> Result<()> {
+/// sits here rather than only on the commands. `is_hong_kong` is only asked
+/// for a signal route, so other requests never read the token for it.
+fn ensure_path_allowed<F>(path: &str, is_hong_kong: F) -> Result<()>
+where
+    F: FnOnce() -> bool,
+{
     match super::signal::signal_command_for_path(path) {
-        Some(command) => {
-            super::signal::ensure_signals_allowed(command, crate::auth::is_hong_kong_account())
-        }
+        Some(command) => super::signal::ensure_signals_allowed(command, is_hong_kong()),
         None => Ok(()),
     }
 }
@@ -616,10 +618,35 @@ pub async fn http_get_dc(
     dc_restrict: Option<longbridge::DcRegion>,
     verbose: bool,
 ) -> Result<serde_json::Value> {
+    get_with(
+        crate::openapi::http_client(),
+        path,
+        params,
+        dc_restrict,
+        verbose,
+        crate::auth::is_hong_kong_account,
+    )
+    .await
+}
+
+/// [`http_get_dc`] on a given client, with the account decision passed in.
+/// The path check comes first, so nothing reaches the network for a refused
+/// route.
+async fn get_with<F>(
+    client: &longbridge::httpclient::HttpClient,
+    path: &str,
+    params: &[(&str, &str)],
+    dc_restrict: Option<longbridge::DcRegion>,
+    verbose: bool,
+    is_hong_kong: F,
+) -> Result<serde_json::Value>
+where
+    F: FnOnce() -> bool,
+{
     use longbridge::httpclient::Json;
     use reqwest::Method;
 
-    ensure_path_allowed(path)?;
+    ensure_path_allowed(path, is_hong_kong)?;
     if verbose {
         let qs = params
             .iter()
@@ -628,7 +655,6 @@ pub async fn http_get_dc(
             .join("&");
         eprintln!("* GET {path}?{qs}");
     }
-    let client = crate::openapi::http_client();
     let params: Vec<(&str, &str)> = params.to_vec();
     let mut builder = client.request(Method::GET, path).query_params(params);
     if let Some(region) = dc_restrict {
@@ -660,10 +686,33 @@ pub async fn http_post_dc(
     dc_restrict: Option<longbridge::DcRegion>,
     verbose: bool,
 ) -> Result<serde_json::Value> {
+    post_with(
+        crate::openapi::http_client(),
+        path,
+        body,
+        dc_restrict,
+        verbose,
+        crate::auth::is_hong_kong_account,
+    )
+    .await
+}
+
+/// The send half of [`http_post_dc`], on a given client; see [`get_with`].
+async fn post_with<F>(
+    client: &longbridge::httpclient::HttpClient,
+    path: &str,
+    body: serde_json::Value,
+    dc_restrict: Option<longbridge::DcRegion>,
+    verbose: bool,
+    is_hong_kong: F,
+) -> Result<serde_json::Value>
+where
+    F: FnOnce() -> bool,
+{
     use longbridge::httpclient::Json;
     use reqwest::Method;
 
-    ensure_path_allowed(path)?;
+    ensure_path_allowed(path, is_hong_kong)?;
     if verbose {
         eprintln!("* POST {path}");
         eprintln!(
@@ -671,7 +720,6 @@ pub async fn http_post_dc(
             serde_json::to_string_pretty(&body).unwrap_or_default()
         );
     }
-    let client = crate::openapi::http_client();
     let mut builder = client.request(Method::POST, path).body(Json(body));
     if let Some(region) = dc_restrict {
         builder = builder.dc_restrict(region);
@@ -740,6 +788,107 @@ pub async fn http_put(
     let mut v = resp.0;
     super::output::strip_private_fields(&mut v);
     Ok(v)
+}
+
+#[cfg(test)]
+mod signal_path_guard_tests {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
+
+    /// A local HTTP server that counts the requests it receives and answers
+    /// each with an empty `OpenAPI` success body.
+    async fn spawn_counting_server() -> (String, Arc<AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind a local port");
+        let url = format!("http://{}", listener.local_addr().expect("local address"));
+        let count = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::clone(&count);
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let seen = Arc::clone(&seen);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let mut data = Vec::new();
+                    while !data.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match socket.read(&mut buf).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => data.extend_from_slice(&buf[..n]),
+                        }
+                    }
+                    seen.fetch_add(1, Ordering::SeqCst);
+                    let body = r#"{"code":0,"message":"","data":{}}"#;
+                    let reply = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(reply.as_bytes()).await;
+                    let _ = socket.flush().await;
+                });
+            }
+        });
+        (url, count)
+    }
+
+    fn client_for(url: &str) -> longbridge::httpclient::HttpClient {
+        let oauth = longbridge::oauth::OAuth::from_token("test-token");
+        longbridge::httpclient::HttpClient::new(
+            longbridge::httpclient::HttpClientConfig::from_oauth(oauth).http_url(url),
+        )
+    }
+
+    /// `serve`'s `api.get` / `api.post` call `http_get` / `http_post`, which
+    /// send through `get_with` / `post_with` with the stored-token decision.
+    /// Driven here with the decision fixed and a client pointed at a local
+    /// counting server: a refused route must leave the server untouched,
+    /// while an allowed route on the same client does reach it.
+    #[tokio::test]
+    async fn refused_signal_routes_send_no_request() {
+        let (url, count) = spawn_counting_server().await;
+        let client = client_for(&url);
+        for path in [
+            "/v1/signals",
+            "/v1/signals/x%2F..%2F..",
+            "/v1%2Fsignals",
+            "/v1/signals%2F",
+            "/v1%5Csignals",
+            "/v1\\signals",
+            "/v1/sig\tnals",
+            "/V1/SIGNALS",
+            "/v1/signals;x=1",
+        ] {
+            let err = get_with(&client, path, &[], None, false, || true)
+                .await
+                .expect_err("GET of a signal route is refused");
+            assert!(
+                err.to_string().contains("not available for this account"),
+                "`{path}` is refused with the neutral message, got: {err}"
+            );
+            post_with(&client, path, serde_json::json!({}), None, false, || true)
+                .await
+                .expect_err("POST of a signal route is refused");
+        }
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            0,
+            "no request reaches the server for a refused route"
+        );
+
+        let _ = get_with(&client, "/v1/security_facts", &[], None, false, || true).await;
+        let _ = get_with(&client, "/v1/signals", &[], None, false, || false).await;
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            2,
+            "allowed requests on the same client do reach the server"
+        );
+    }
 }
 
 #[cfg(test)]
