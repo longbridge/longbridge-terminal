@@ -237,9 +237,21 @@ longbridge macrodata US00175 [--start 2024-01-01] [--end 2024-12-31]  # Historic
 ### Deposits & Withdrawals
 
 ```bash
-longbridge bank-cards                                               # List linked bank cards
-longbridge withdrawals [--page 1] [--limit 20]                      # Withdrawal history
-longbridge deposits [--page 1] [--limit 20] [--states 0,1,2] [--currencies HKD,USD]  # Deposit history
+longbridge bank-cards                                               # Linked bank cards: verification, binding, authorizations (account last 4 digits)
+longbridge edda list                                                # eDDA authorizations across linked bank cards
+longbridge edda status --card-id 434810 --currency HKD              # eDDA applications filed for one card and currency
+longbridge withdrawals [--page 1] [--limit 20] [--start 2026-01-01] [--end 2026-03-31]  # Withdrawal history
+longbridge deposits [--page 1] [--limit 20] [--states 0,2] [--currencies HKD,USD] [--start 2026-01-01] [--end 2026-03-31]  # Deposit history (states: 0 processing, 1 credited, 2 failed, 3 cancelled, 4 invalidated, 5 rejected)
+longbridge stock-transfer in [--market HK] [--state 0] [--start 2026-01-01] [--end 2026-03-31]  # Stock transfer-in applications
+longbridge stock-transfer out [--market HK] [--state 0] [--start 2026-01-01] [--end 2026-03-31] # Stock transfer-out applications
+```
+
+### Rewards & Coupons
+
+```bash
+longbridge reward list [--kind cash|gift|coupon|task] [--start 2026-08-01] [--end 2026-08-31]  # Activity reward records
+longbridge coupon list [--status valid|expired] [--card-type commission] [--with-terms]  # Coupon cards
+longbridge coupon orders --card-id <32-hex coupon id>               # Orders a coupon card was applied to
 ```
 
 ### Search
@@ -341,6 +353,7 @@ longbridge portfolio short-margin                          # Short-selling margi
 longbridge positions                                       # Current stock (equity) positions across all sub-accounts
 longbridge fund-positions                                  # Current fund (mutual fund) positions across all sub-accounts (AP accounts only)
 longbridge margin-ratio TSLA.US                            # Margin ratio requirements for a symbol (AP accounts only)
+longbridge risk-assessment                                 # Risk assessment profile: risk level, score, assessment date, PI status, approvals (CAR / CKA), strategy risk levels
 longbridge max-qty TSLA.US --side buy --price 250          # Estimate maximum buy or sell quantity given current account balance
 longbridge estimate-multileg --side buy --strategy VerticalCallSpread --quantity 1 --leg QQQ270115C760000.US --leg QQQ270115C765000.US --price 1.5  # Estimate a US multi-leg option combination's tradable quantity and margin impact
 ```

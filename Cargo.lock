@@ -410,12 +410,6 @@ checksum = "cd637ac531c60eb7fbc4684dc061c2d7d90d73d758181aa02eeff0464b9eee4b"
 
 [[package]]
 name = "base64"
-version = "0.21.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9d297deb1925b89f2ccc13d7635fa0714f12c87adce1c75356b39ca9b7178567"
-
-[[package]]
-name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
@@ -903,7 +897,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "117725a109d387c937a1533ce01b450cbde6b88abceea8473c4d7a85853cda3c"
 dependencies = [
  "lazy_static",
- "windows-sys 0.52.0",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -974,6 +968,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "980c2afde4af43d6a05c5be738f9eae595cff86dce1f38f88b95058a98c027f3"
 dependencies = [
  "crossterm",
+]
+
+[[package]]
+name = "core-foundation"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b2a6cd9ae233e7f62ba4e9353e81a88df7fc8a5987b8d445b4d90c879bd156f6"
+dependencies = [
+ "core-foundation-sys",
+ "libc",
 ]
 
 [[package]]
@@ -1939,7 +1943,7 @@ version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b3314d5adb5d94bcdf56771f2e50dbbc80bb4bdf88967526706205ac9eff24eb"
 dependencies = [
- "base64 0.22.1",
+ "base64",
  "bytes",
  "headers-core",
  "http",
@@ -2104,11 +2108,12 @@ dependencies = [
  "hyper",
  "hyper-util",
  "rustls",
+ "rustls-native-certs",
  "rustls-pki-types",
  "tokio",
  "tokio-rustls",
  "tower-service",
- "webpki-roots 1.0.6",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -2117,7 +2122,7 @@ version = "0.1.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "96547c2556ec9d12fb1578c4eaf448b04993e7fb79cbaad930a656880a6bdfa0"
 dependencies = [
- "base64 0.22.1",
+ "base64",
  "bytes",
  "futures-channel",
  "futures-util",
@@ -2600,8 +2605,8 @@ checksum = "5e5032e24019045c762d3c0f28f5b6b8bbf38563a65908389bf7978758920897"
 
 [[package]]
 name = "longbridge"
-version = "5.3.0"
-source = "git+https://github.com/longbridge/openapi.git?rev=c4e91b1b15f5c1bee5240575cca94f1786efa8fd#c4e91b1b15f5c1bee5240575cca94f1786efa8fd"
+version = "5.6.1"
+source = "git+https://github.com/longbridge/openapi.git?rev=a6eca6325099057e2db75058e86a34a1b6148fa7#a6eca6325099057e2db75058e86a34a1b6148fa7"
 dependencies = [
  "anyhow",
  "bitflags 2.10.0",
@@ -2641,7 +2646,7 @@ source = "git+https://github.com/longbridge/longbridge-ai-acp.git?branch=main#80
 dependencies = [
  "agent-client-protocol",
  "async-trait",
- "base64 0.22.1",
+ "base64",
  "futures",
  "serde",
  "serde_json",
@@ -2653,8 +2658,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-candlesticks"
-version = "5.3.0"
-source = "git+https://github.com/longbridge/openapi.git?rev=c4e91b1b15f5c1bee5240575cca94f1786efa8fd#c4e91b1b15f5c1bee5240575cca94f1786efa8fd"
+version = "5.6.1"
+source = "git+https://github.com/longbridge/openapi.git?rev=a6eca6325099057e2db75058e86a34a1b6148fa7#a6eca6325099057e2db75058e86a34a1b6148fa7"
 dependencies = [
  "bitflags 2.10.0",
  "num-traits",
@@ -2665,16 +2670,16 @@ dependencies = [
 
 [[package]]
 name = "longbridge-geo"
-version = "5.3.0"
-source = "git+https://github.com/longbridge/openapi.git?rev=c4e91b1b15f5c1bee5240575cca94f1786efa8fd#c4e91b1b15f5c1bee5240575cca94f1786efa8fd"
+version = "5.6.1"
+source = "git+https://github.com/longbridge/openapi.git?rev=a6eca6325099057e2db75058e86a34a1b6148fa7#a6eca6325099057e2db75058e86a34a1b6148fa7"
 dependencies = [
  "reqwest",
 ]
 
 [[package]]
 name = "longbridge-httpcli"
-version = "5.3.0"
-source = "git+https://github.com/longbridge/openapi.git?rev=c4e91b1b15f5c1bee5240575cca94f1786efa8fd#c4e91b1b15f5c1bee5240575cca94f1786efa8fd"
+version = "5.6.1"
+source = "git+https://github.com/longbridge/openapi.git?rev=a6eca6325099057e2db75058e86a34a1b6148fa7#a6eca6325099057e2db75058e86a34a1b6148fa7"
 dependencies = [
  "dotenv",
  "eventsource-stream",
@@ -2696,8 +2701,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-oauth"
-version = "5.3.0"
-source = "git+https://github.com/longbridge/openapi.git?rev=c4e91b1b15f5c1bee5240575cca94f1786efa8fd#c4e91b1b15f5c1bee5240575cca94f1786efa8fd"
+version = "5.6.1"
+source = "git+https://github.com/longbridge/openapi.git?rev=a6eca6325099057e2db75058e86a34a1b6148fa7#a6eca6325099057e2db75058e86a34a1b6148fa7"
 dependencies = [
  "dirs 6.0.0",
  "futures-util",
@@ -2713,8 +2718,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-proto"
-version = "5.3.0"
-source = "git+https://github.com/longbridge/openapi.git?rev=c4e91b1b15f5c1bee5240575cca94f1786efa8fd#c4e91b1b15f5c1bee5240575cca94f1786efa8fd"
+version = "5.6.1"
+source = "git+https://github.com/longbridge/openapi.git?rev=a6eca6325099057e2db75058e86a34a1b6148fa7#a6eca6325099057e2db75058e86a34a1b6148fa7"
 dependencies = [
  "prost 0.14.3",
  "serde",
@@ -2722,7 +2727,7 @@ dependencies = [
 
 [[package]]
 name = "longbridge-terminal"
-version = "0.31.1"
+version = "0.33.0"
 dependencies = [
  "aes-gcm",
  "ansi-parser",
@@ -2731,7 +2736,7 @@ dependencies = [
  "arrayvec",
  "async-trait",
  "atomic",
- "base64 0.22.1",
+ "base64",
  "bevy_app",
  "bevy_ecs",
  "bitflags 2.10.0",
@@ -2796,8 +2801,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-wscli"
-version = "5.3.0"
-source = "git+https://github.com/longbridge/openapi.git?rev=c4e91b1b15f5c1bee5240575cca94f1786efa8fd#c4e91b1b15f5c1bee5240575cca94f1786efa8fd"
+version = "5.6.1"
+source = "git+https://github.com/longbridge/openapi.git?rev=a6eca6325099057e2db75058e86a34a1b6148fa7#a6eca6325099057e2db75058e86a34a1b6148fa7"
 dependencies = [
  "byteorder",
  "flate2",
@@ -2806,11 +2811,14 @@ dependencies = [
  "longbridge-proto",
  "num_enum",
  "prost 0.14.3",
+ "rustls",
+ "rustls-native-certs",
  "thiserror 2.0.18",
  "tokio",
  "tokio-tungstenite",
  "tracing",
  "url",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -3121,7 +3129,7 @@ version = "5.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "51e219e79014df21a225b1860a479e2dcd7cbd9130f4defd4bd0e191ea31d67d"
 dependencies = [
- "base64 0.21.7",
+ "base64",
  "chrono",
  "getrandom 0.2.17",
  "http",
@@ -3184,6 +3192,12 @@ dependencies = [
  "is-wsl",
  "libc",
 ]
+
+[[package]]
+name = "openssl-probe"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
 name = "option-ext"
@@ -3415,7 +3429,7 @@ version = "1.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "740ebea15c5d1428f910cd1a5f52cebf8d25006245ed8ade92702f4943d91e07"
 dependencies = [
- "base64 0.22.1",
+ "base64",
  "indexmap 2.13.0",
  "quick-xml",
  "serde",
@@ -3654,7 +3668,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "27c6023962132f4b30eb4c172c91ce92d933da334c59c23cddee82358ddafb0b"
 dependencies = [
  "anyhow",
- "itertools 0.14.0",
+ "itertools 0.11.0",
  "proc-macro2",
  "quote",
  "syn 2.0.114",
@@ -4047,7 +4061,7 @@ version = "0.12.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147"
 dependencies = [
- "base64 0.22.1",
+ "base64",
  "bytes",
  "futures-core",
  "futures-util",
@@ -4063,6 +4077,7 @@ dependencies = [
  "pin-project-lite",
  "quinn",
  "rustls",
+ "rustls-native-certs",
  "rustls-pki-types",
  "serde",
  "serde_json",
@@ -4079,7 +4094,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-streams",
  "web-sys",
- "webpki-roots 1.0.6",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -4295,6 +4310,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustls-native-certs"
+version = "0.8.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a073f5dc7469f984c52ad2752b63b0807745133b6de880b7b64c1ac4c48aec4"
+dependencies = [
+ "openssl-probe",
+ "rustls-pki-types",
+ "schannel",
+ "security-framework",
+]
+
+[[package]]
 name = "rustls-pki-types"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4334,6 +4361,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "schannel"
+version = "0.1.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9cb23c424d8ee841bb4d813677ca237e2a610067d594fec130f87d6093495ab5"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4405,6 +4441,29 @@ name = "sec2md"
 version = "0.26.0"
 dependencies = [
  "scraper",
+]
+
+[[package]]
+name = "security-framework"
+version = "3.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d17b898a6d6948c3a8ee4372c17cb384f90d2e6e912ef00895b14fd7ab54ec38"
+dependencies = [
+ "bitflags 2.10.0",
+ "core-foundation",
+ "core-foundation-sys",
+ "libc",
+ "security-framework-sys",
+]
+
+[[package]]
+name = "security-framework-sys"
+version = "2.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
+dependencies = [
+ "core-foundation-sys",
+ "libc",
 ]
 
 [[package]]
@@ -4548,7 +4607,7 @@ version = "3.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee78f1fbe43ac4a0e47aadb3dbd357b69eb0d3793e948624cd03dd2750ab1c0a"
 dependencies = [
- "base64 0.22.1",
+ "base64",
  "bs58",
  "chrono",
  "hex",
@@ -5070,7 +5129,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4676b37242ccbd1aabf56edb093a4827dc49086c0ffd764a5705899e0f35f8f7"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64",
  "bitflags 2.10.0",
  "fancy-regex",
  "filedescriptor",
@@ -5295,11 +5354,11 @@ dependencies = [
  "futures-util",
  "log",
  "rustls",
+ "rustls-native-certs",
  "rustls-pki-types",
  "tokio",
  "tokio-rustls",
  "tungstenite",
- "webpki-roots 0.26.11",
 ]
 
 [[package]]
@@ -5879,15 +5938,6 @@ dependencies = [
 
 [[package]]
 name = "webpki-roots"
-version = "0.26.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "521bc38abb08001b01866da9f51eb7c5d647a19260e00054a8c7fd5f9e57f7a9"
-dependencies = [
- "webpki-roots 1.0.6",
-]
-
-[[package]]
-name = "webpki-roots"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "22cfaf3c063993ff62e73cb4311efde4db1efb31ab78a3e5c457939ad5cc0bed"
@@ -6006,7 +6056,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
