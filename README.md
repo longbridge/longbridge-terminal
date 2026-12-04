@@ -355,6 +355,7 @@ longbridge fund-positions                                  # Current fund (mutua
 longbridge margin-ratio TSLA.US                            # Margin ratio requirements for a symbol (AP accounts only)
 longbridge risk-assessment                                 # Risk assessment profile: risk level, score, assessment date, PI status, approvals (CAR / CKA), strategy risk levels
 longbridge max-qty TSLA.US --side buy --price 250          # Estimate maximum buy or sell quantity given current account balance
+longbridge estimate-multileg --side buy --strategy VerticalCallSpread --quantity 1 --leg QQQ270115C760000.US --leg QQQ270115C765000.US --price 1.5  # Estimate a US multi-leg option combination's tradable quantity and margin impact
 ```
 
 > **Order commands never place anything on the first run.** `order buy`, `order sell`,
