@@ -61,6 +61,10 @@ pub(crate) static FUND_CTX: Slot<longbridge::fund::FundContext> = Slot::new();
 /// Global `HttpClient` for making authenticated requests to the Longbridge `OpenAPI`
 pub(crate) static HTTP_CLIENT: Slot<longbridge::httpclient::HttpClient> = Slot::new();
 
+/// The base URL [`HTTP_CLIENT`] prefixes every request path with. The SDK keeps
+/// its copy private, so it is recorded here for checks that need the final URL.
+pub(crate) static HTTP_BASE_URL: Slot<String> = Slot::new();
+
 const CLI_APP_ID: &str = "longbridge-cli";
 
 /// Global rate-limited `QuoteContext` wrapper
@@ -364,6 +368,7 @@ pub async fn init_contexts() -> Result<(
     }
 
     HTTP_CLIENT.set(http_client);
+    HTTP_BASE_URL.set(effective_http_url.clone());
 
     // Create QuoteContext and TradeContext.
     // new() is synchronous and infallible in the new SDK; connection and auth errors
@@ -548,6 +553,13 @@ pub fn http_client() -> &'static longbridge::httpclient::HttpClient {
     HTTP_CLIENT
         .get()
         .expect("HttpClient not initialized, please call init_contexts() first")
+}
+
+/// The base URL the global [`http_client`] sends to, set with it.
+pub fn http_base_url() -> &'static str {
+    HTTP_BASE_URL
+        .get()
+        .expect("HttpClient base URL not initialized, please call init_contexts() first")
 }
 
 /// Returns `true` when the current session is a US data-center account

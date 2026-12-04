@@ -2800,6 +2800,7 @@ dependencies = [
  "tui-input",
  "tui-markdown",
  "unicode-width 0.1.14",
+ "url",
  "uuid",
  "whoami",
  "windows-sys 0.48.0",
