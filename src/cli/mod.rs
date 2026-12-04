@@ -1190,22 +1190,17 @@ pub enum Commands {
         symbol: String,
     },
 
-    /// Industry valuation comparison and distribution
+    /// Industry valuation comparison with peers
     ///
-    /// Default: comparison table with peers.
-    /// Use `dist` subcommand for percentile distribution.
     /// Example: longbridge industry-valuation AAPL.US
-    /// Example: longbridge industry-valuation dist AAPL.US
     /// Example: longbridge industry-valuation AAPL.US --currency USD
     IndustryValuation {
-        /// Symbol in <CODE>.<MARKET> format (omit when using subcommand)
+        /// Symbol in <CODE>.<MARKET> format
         #[arg(value_parser = parse_symbol)]
-        symbol: Option<String>,
+        symbol: String,
         /// Currency: USD | HKD | CNY | SGD
         #[arg(long, default_value = "USD")]
         currency: String,
-        #[command(subcommand)]
-        cmd: Option<IndustryValuationCmd>,
     },
 
     /// AP accounts only: operating reviews and financial indicators by report period (HK-listed stocks)
@@ -2950,18 +2945,6 @@ impl StockEventSort {
             Self::Hot => 2,
         }
     }
-}
-
-#[derive(Subcommand)]
-pub enum IndustryValuationCmd {
-    /// Industry valuation distribution (percentile ranking)
-    ///
-    /// Example: longbridge industry-valuation dist AAPL.US
-    Dist {
-        /// Symbol in <CODE>.<MARKET> format
-        #[arg(value_parser = parse_symbol)]
-        symbol: String,
-    },
 }
 
 #[derive(Subcommand)]
@@ -4999,23 +4982,9 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
         Commands::Executive { symbol } => {
             fundamental::cmd_executive(symbol, format, verbose).await
         }
-        Commands::IndustryValuation {
-            symbol,
-            currency,
-            cmd,
-        } => match cmd {
-            Some(IndustryValuationCmd::Dist { symbol: s }) => {
-                fundamental::cmd_industry_valuation_dist(s, format, verbose).await
-            }
-            None => {
-                let sym = symbol.ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "Symbol required. Usage: longbridge industry-valuation <SYMBOL>"
-                    )
-                })?;
-                fundamental::cmd_industry_valuation(sym, &currency, format, verbose).await
-            }
-        },
+        Commands::IndustryValuation { symbol, currency } => {
+            fundamental::cmd_industry_valuation(symbol, &currency, format, verbose).await
+        }
         Commands::Operating { symbol, report } => {
             fundamental::cmd_operating(symbol, report, format, verbose).await
         }

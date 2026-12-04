@@ -2443,68 +2443,6 @@ pub async fn cmd_industry_valuation(
     Ok(())
 }
 
-pub async fn cmd_industry_valuation_dist(
-    symbol: String,
-    format: &OutputFormat,
-    verbose: bool,
-) -> Result<()> {
-    let data = http_get(
-        "/v1/quote/industry-valuation-distribution",
-        &[("symbol", symbol.as_str())],
-        verbose,
-    )
-    .await?;
-    match format {
-        OutputFormat::Json => print_json(&data),
-        OutputFormat::Pretty => {
-            let metrics = [("PE", "pe"), ("PB", "pb"), ("PS", "ps")];
-            let mut found = false;
-            let headers = [
-                "metric",
-                "current",
-                "low",
-                "median",
-                "high",
-                "rank",
-                "percentile",
-            ];
-            let mut rows: Vec<Vec<String>> = Vec::new();
-            for (label, key) in metrics {
-                if let Some(m) = data.get(key) {
-                    found = true;
-                    let rank_idx = val_str(&m["rank_index"]);
-                    let rank_total = val_str(&m["rank_total"]);
-                    let rank = if rank_idx != "-" && rank_total != "-" {
-                        format!("{rank_idx}/{rank_total}")
-                    } else {
-                        "-".to_string()
-                    };
-                    let ranking = val_str(&m["ranking"]);
-                    let pct = ranking
-                        .parse::<f64>()
-                        .map(|v| format!("{:.1}%", v * 100.0))
-                        .unwrap_or(ranking);
-                    rows.push(vec![
-                        label.to_string(),
-                        fmt_ratio_x(&val_str(&m["value"])),
-                        fmt_ratio_x(&val_str(&m["low"])),
-                        fmt_ratio_x(&val_str(&m["median"])),
-                        fmt_ratio_x(&val_str(&m["high"])),
-                        rank,
-                        pct,
-                    ]);
-                }
-            }
-            if found {
-                super::output::print_table(&headers, rows, &OutputFormat::Pretty);
-            } else {
-                println!("No valuation distribution data found.");
-            }
-        }
-    }
-    Ok(())
-}
-
 pub async fn cmd_operating(
     symbol: String,
     report: Option<String>,
@@ -4004,7 +3942,6 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
         ),
         "executive" => object("Company executives", &["professional_list"]),
         "industry-valuation" => object("Industry valuation comparison", &["list"]),
-        "industry-valuation dist" => object("Industry valuation distribution", &["pe", "pb", "ps"]),
         "operating" => object("Operating reviews", &["list"]),
         "corp-action" => object("Corporate actions", &["items"]),
         "invest-relation" => object(

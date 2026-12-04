@@ -398,7 +398,13 @@ pub enum FundCommands {
 /// `nav-range`), which return the 12-field [`FundNavValue`]; the table view is
 /// trimmed to the figures a user actually reads (`--format json` still returns
 /// every field).
-const NAV_COLS: &[&str] = &["date_format", "value", "change", "change_percent", "currency"];
+const NAV_COLS: &[&str] = &[
+    "date_format",
+    "value",
+    "change",
+    "change_percent",
+    "currency",
+];
 
 /// Column allowlist for the holdings rows inside `fund positions`, so the
 /// overview renders each held fund as a real table row instead of collapsing
@@ -1521,8 +1527,14 @@ mod tests {
     fn unix_to_rfc3339_accepts_plausible_epochs() {
         // 2023-11-14T22:13:20Z — accepts both numeric and string encodings.
         let expected = crate::utils::datetime::format_timestamp(1_700_000_000);
-        assert_eq!(unix_to_rfc3339(&json!(1_700_000_000_i64)), Some(expected.clone()));
-        assert_eq!(unix_to_rfc3339(&json!("1700000000")), Some(expected.clone()));
+        assert_eq!(
+            unix_to_rfc3339(&json!(1_700_000_000_i64)),
+            Some(expected.clone())
+        );
+        assert_eq!(
+            unix_to_rfc3339(&json!("1700000000")),
+            Some(expected.clone())
+        );
         assert!(expected.starts_with("2023-11-14T") && expected.ends_with('Z'));
     }
 
