@@ -37,7 +37,8 @@ crossterm = { version = "0.29", features = ["event-stream"] }
 dashmap = "6.1"
 dirs = "5.0"
 csv = "1"
-longbridge = "5.7"
+# TODO: swap back to a released version once estimate_multileg ships in a crates.io release.
+longbridge = { git = "https://github.com/longbridge/openapi.git", rev = "8cca2709cce0db08c5838be252f896d09fc4777e" }
 longbridge-ai-acp = { git = "https://github.com/longbridge/longbridge-ai-acp.git", branch = "main" }
 futures = "0.3.28"
 open = "5"

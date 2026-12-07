@@ -323,6 +323,7 @@ longbridge fund-positions # 所有子账户的当前基金（公募基金）持�
 longbridge margin-ratio TSLA.US # 某股票的保证金比例要求（仅 AP 账户）
 longbridge risk-assessment # 风险测评结果：风险等级、得分、测评日期、专业投资者（PI）状态、审批状态（CAR / CKA）、可交易的策略风险等级
 longbridge max-qty TSLA.US --side buy --price 250 # 根据当前账户余额估算最大可买或可卖数量
+longbridge estimate-multileg --side buy --strategy VerticalCallSpread --quantity 1 --leg QQQ270115C760000.US --leg QQQ270115C765000.US --price 1.5 # 估算美股多腿期权组合的最大可交易数量及保证金变化
 ```
 
 ### 盈亏分析
