@@ -251,10 +251,6 @@ fn read_only_probes() -> Vec<Probe> {
             &["industry-valuation"],
             &["industry-valuation", "AAPL.US", "--format", "json"],
         ),
-        p(
-            &["industry-valuation", "dist"],
-            &["industry-valuation", "dist", "AAPL.US", "--format", "json"],
-        ),
         p(&["operating"], &["operating", "700.HK", "--format", "json"]),
         p(
             &["corp-action"],

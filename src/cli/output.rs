@@ -65,7 +65,7 @@ pub fn print_account_banner(format: &OutputFormat) {
     if !matches!(format, OutputFormat::Pretty) {
         return;
     }
-    let is_paper = crate::auth::account_channel().as_deref() == Some("lb_papertrading");
+    let is_paper = crate::auth::is_papertrading_account();
     let (color, label) = if is_paper {
         (YELLOW, "Account: Demo A/C (simulated account)")
     } else {

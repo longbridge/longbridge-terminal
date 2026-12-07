@@ -300,25 +300,121 @@ fn invite_code_file_path() -> Result<PathBuf> {
 pub const DEFAULT_ACCOUNT_CHANNEL: &str = "lb";
 
 /// Decode a JWT payload (no signature verification) as a JSON value.
+///
+/// Lenient about the encoding: base64url or the standard alphabet, with or
+/// without `=` padding. API-key tokens carry a prefix such as `hk_m_` on the
+/// header segment; the payload is still the second `.`-separated segment.
 fn decode_jwt_payload(token: &str) -> Option<serde_json::Value> {
     use base64::Engine as _;
-    let payload = token.split('.').nth(1)?;
+    let payload = token.split('.').nth(1)?.trim().trim_end_matches('=');
+    let url_safe: String = payload
+        .chars()
+        .map(|c| match c {
+            '+' => '-',
+            '/' => '_',
+            c => c,
+        })
+        .collect();
     let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(payload)
+        .decode(url_safe)
         .ok()?;
     serde_json::from_slice(&decoded).ok()
 }
 
-/// Read the logged-in user's `account_channel` from the local access token.
-pub fn account_channel() -> Option<String> {
+/// The access token stored by `longbridge auth login`, if one can be read.
+fn stored_access_token() -> Option<String> {
     let full = crate::secure_storage::EncryptedFileTokenStorage::load_full(&effective_client_id())?;
-    let claims = decode_jwt_payload(full["access_token"].as_str()?)?;
-    let sub_str = claims["sub"].as_str()?;
-    let sub: serde_json::Value = serde_json::from_str(sub_str).ok()?;
-    sub["account_channel"]
+    full["access_token"].as_str().map(str::to_owned)
+}
+
+/// Every account-channel claim an access token makes, in precedence order:
+/// the top-level `ac`, `account_channel` inside the `sub` JSON, then a
+/// top-level `account_channel`. Trimmed; blank claims are left out, and an
+/// undecodable token makes none.
+fn account_channel_claims(token: &str) -> Vec<String> {
+    let Some(claims) = decode_jwt_payload(token) else {
+        return Vec::new();
+    };
+    let non_empty = |v: &serde_json::Value| {
+        v.as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let sub = claims["sub"]
         .as_str()
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+    [
+        non_empty(&claims["ac"]),
+        sub.as_ref()
+            .and_then(|sub| non_empty(&sub["account_channel"])),
+        non_empty(&claims["account_channel"]),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The account channel named by an access token: the first of
+/// [`account_channel_claims`]. `None` when the token cannot be decoded or
+/// names none. This is the value sent as `account_channel` on requests.
+pub fn account_channel_from_token(token: &str) -> Option<String> {
+    account_channel_claims(token).into_iter().next()
+}
+
+/// Whether an access token belongs to a paper-trading account: every channel
+/// claim it makes names `papertrading`. Claims that disagree, or no claim at
+/// all, count as a real-money account — the label must never call real money
+/// simulated.
+pub fn is_papertrading_token(token: &str) -> bool {
+    let claims = account_channel_claims(token);
+    !claims.is_empty()
+        && claims
+            .iter()
+            .all(|c| c.to_ascii_lowercase().contains("papertrading"))
+}
+
+/// [`is_papertrading_token`] for the stored access token.
+pub fn is_papertrading_account() -> bool {
+    stored_access_token().is_some_and(|t| is_papertrading_token(&t))
+}
+
+/// Read the logged-in user's `account_channel` from the local access token,
+/// as [`account_channel_from_token`].
+pub fn account_channel() -> Option<String> {
+    account_channel_from_token(&stored_access_token()?)
+}
+
+/// Account channels of Longbridge Hong Kong accounts, compared lowercase.
+const HONG_KONG_ACCOUNT_CHANNELS: &[&str] = &["lb", "lb_hk"];
+
+/// Whether an account channel belongs to a Longbridge Hong Kong account.
+///
+/// `lb` and `lb_hk`, compared trimmed and case-insensitively. An unknown
+/// channel (`None`) counts as Hong Kong: the restriction fails closed.
+pub fn is_hong_kong_channel(channel: Option<&str>) -> bool {
+    channel.is_none_or(|c| {
+        let c = c.trim().to_ascii_lowercase();
+        c.is_empty() || HONG_KONG_ACCOUNT_CHANNELS.contains(&c.as_str())
+    })
+}
+
+/// Whether an access token belongs to a Longbridge Hong Kong account. A
+/// missing or undecodable token counts as Hong Kong, as [`is_hong_kong_channel`].
+pub fn is_hong_kong_token(token: Option<&str>) -> bool {
+    is_hong_kong_channel(token.and_then(account_channel_from_token).as_deref())
+}
+
+/// Whether the logged-in user is a Longbridge Hong Kong account, decided from
+/// the stored access token without any request.
+pub fn is_hong_kong_account() -> bool {
+    is_hong_kong_token(stored_access_token().as_deref())
+}
+
+/// Whether an access token is stored and readable, so a decision made from it
+/// reflects the account rather than a logged-out state.
+pub fn has_stored_access_token() -> bool {
+    stored_access_token().is_some()
 }
 
 /// Read the logged-in user's member id from the local access token.
@@ -1385,5 +1481,202 @@ mod auth_code_tests {
     fn a_sub_without_a_member_id_yields_none() {
         let sub = serde_json::json!({ "account_channel": "lb", "member_id": "" });
         assert_eq!(super::member_id_from_sub(&sub), None);
+    }
+}
+
+#[cfg(test)]
+mod hong_kong_channel_tests {
+    use base64::Engine as _;
+    use serde_json::json;
+
+    use super::*;
+
+    fn b64url(v: &serde_json::Value) -> String {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string())
+    }
+
+    fn token_with(claims: &serde_json::Value) -> String {
+        format!(
+            "{}.{}.sig",
+            b64url(&json!({"alg": "HS256"})),
+            b64url(claims)
+        )
+    }
+
+    fn sub_with(channel: &str) -> String {
+        json!({ "member_id": 1, "account_channel": channel }).to_string()
+    }
+
+    #[test]
+    fn refused_samples() {
+        // A payload that needs `=` padding, sent padded in the standard alphabet.
+        let padded = {
+            let mut filler = String::from("??>");
+            let payload = loop {
+                let claims = json!({ "ac": "lb", "x": filler });
+                let payload = base64::engine::general_purpose::STANDARD.encode(claims.to_string());
+                if payload.ends_with('=') {
+                    break payload;
+                }
+                filler.push('~');
+            };
+            format!("{}.{payload}.sig", b64url(&json!({"alg": "HS256"})))
+        };
+        let samples = [
+            ("ac=lb", Some(token_with(&json!({ "ac": "lb" })))),
+            ("ac=lb_hk", Some(token_with(&json!({ "ac": "lb_hk" })))),
+            ("ac=LB", Some(token_with(&json!({ "ac": "LB" })))),
+            (
+                "ac=\" Lb_HK \"",
+                Some(token_with(&json!({ "ac": " Lb_HK " }))),
+            ),
+            (
+                "sub.account_channel=lb_hk",
+                Some(token_with(&json!({ "sub": sub_with("lb_hk") }))),
+            ),
+            (
+                "top-level account_channel=lb",
+                Some(token_with(&json!({ "account_channel": "lb" }))),
+            ),
+            ("no channel", Some(token_with(&json!({ "mid": 1 })))),
+            ("blank channel", Some(token_with(&json!({ "ac": "  " })))),
+            ("undecodable", Some("not-a-jwt".to_owned())),
+            ("payload not JSON", Some("a.bm90IGpzb24.sig".to_owned())),
+            ("padded standard payload", Some(padded)),
+            (
+                "hk_m_ prefix",
+                Some(format!("hk_m_{}", token_with(&json!({ "ac": "lb" })))),
+            ),
+            ("no token", None),
+        ];
+        for (name, token) in samples {
+            assert!(is_hong_kong_token(token.as_deref()), "{name} is refused");
+        }
+    }
+
+    #[test]
+    fn allowed_samples() {
+        for channel in [
+            "lb_sg",
+            "lbsg",
+            "lbus",
+            "lb_us",
+            "us_lb_apex",
+            "lb_papertrading",
+        ] {
+            let token = token_with(&json!({ "ac": channel }));
+            assert!(!is_hong_kong_token(Some(&token)), "ac={channel} is allowed");
+            let token = token_with(&json!({ "sub": sub_with(channel) }));
+            assert!(
+                !is_hong_kong_token(Some(&token)),
+                "sub.account_channel={channel} is allowed"
+            );
+        }
+        let prefixed = format!("hk_m_{}", token_with(&json!({ "ac": "lb_sg" })));
+        assert!(
+            !is_hong_kong_token(Some(&prefixed)),
+            "prefixed lb_sg is allowed"
+        );
+    }
+
+    #[test]
+    fn channel_claim_precedence() {
+        let ac_wins =
+            token_with(&json!({ "ac": "lb_sg", "sub": sub_with("lb"), "account_channel": "lb" }));
+        assert_eq!(
+            account_channel_from_token(&ac_wins).as_deref(),
+            Some("lb_sg"),
+            "ac first"
+        );
+
+        let from_sub = token_with(&json!({ "sub": sub_with("lb_sg"), "account_channel": "lb" }));
+        assert_eq!(
+            account_channel_from_token(&from_sub).as_deref(),
+            Some("lb_sg"),
+            "sub second"
+        );
+
+        let top_level = token_with(&json!({ "sub": "user-1", "account_channel": "lbus" }));
+        assert_eq!(
+            account_channel_from_token(&top_level).as_deref(),
+            Some("lbus"),
+            "top level last"
+        );
+    }
+
+    #[test]
+    fn papertrading_needs_every_claim_to_agree() {
+        let paper = "lb_papertrading";
+        let cases = [
+            ("ac only", json!({ "ac": paper }), true),
+            ("sub only", json!({ "sub": sub_with(paper) }), true),
+            ("top level only", json!({ "account_channel": paper }), true),
+            (
+                "all three agree",
+                json!({ "ac": paper, "sub": sub_with(paper), "account_channel": paper }),
+                true,
+            ),
+            ("case-insensitive", json!({ "ac": "LB_PaperTrading" }), true),
+            (
+                "ac paper, sub live",
+                json!({ "ac": paper, "sub": sub_with("lb") }),
+                false,
+            ),
+            (
+                "ac live, sub paper",
+                json!({ "ac": "lb", "sub": sub_with(paper) }),
+                false,
+            ),
+            (
+                "ac paper, top level live",
+                json!({ "ac": paper, "account_channel": "lb_sg" }),
+                false,
+            ),
+            ("live", json!({ "ac": "lb" }), false),
+            ("no channel", json!({ "mid": 1 }), false),
+        ];
+        for (name, claims, expected) in cases {
+            assert_eq!(
+                is_papertrading_token(&token_with(&claims)),
+                expected,
+                "{name}"
+            );
+        }
+        assert!(!is_papertrading_token("not-a-jwt"), "undecodable is live");
+        let mixed = token_with(&json!({ "ac": "lb", "sub": sub_with(paper) }));
+        assert_eq!(
+            account_channel_from_token(&mixed).as_deref(),
+            Some("lb"),
+            "the request channel stays ac-first"
+        );
+    }
+
+    #[test]
+    fn lenient_payload_decoding() {
+        // Padded until the standard encoding needs `=` and uses `+` or `/`,
+        // so every alphabet / padding combination is actually exercised.
+        let mut filler = String::from("\u{fb}\u{ff}>?");
+        let claims = loop {
+            let claims = json!({ "ac": "lb_sg", "pad": filler });
+            let std = base64::engine::general_purpose::STANDARD.encode(claims.to_string());
+            if std.ends_with('=') && std.contains(['+', '/']) {
+                break claims;
+            }
+            filler.push('~');
+        };
+        let raw = claims.to_string();
+        for engine in [
+            &base64::engine::general_purpose::STANDARD,
+            &base64::engine::general_purpose::STANDARD_NO_PAD,
+            &base64::engine::general_purpose::URL_SAFE,
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+        ] {
+            let token = format!("h.{}.s", engine.encode(&raw));
+            assert_eq!(
+                account_channel_from_token(&token).as_deref(),
+                Some("lb_sg"),
+                "payload `{token}` decodes"
+            );
+        }
     }
 }

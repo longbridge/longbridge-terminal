@@ -2605,8 +2605,8 @@ checksum = "5e5032e24019045c762d3c0f28f5b6b8bbf38563a65908389bf7978758920897"
 
 [[package]]
 name = "longbridge"
-version = "5.6.1"
-source = "git+https://github.com/longbridge/openapi.git?rev=a6eca6325099057e2db75058e86a34a1b6148fa7#a6eca6325099057e2db75058e86a34a1b6148fa7"
+version = "5.7.0"
+source = "git+https://github.com/longbridge/openapi.git?rev=8cca2709cce0db08c5838be252f896d09fc4777e#8cca2709cce0db08c5838be252f896d09fc4777e"
 dependencies = [
  "anyhow",
  "bitflags 2.10.0",
@@ -2658,8 +2658,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-candlesticks"
-version = "5.6.1"
-source = "git+https://github.com/longbridge/openapi.git?rev=a6eca6325099057e2db75058e86a34a1b6148fa7#a6eca6325099057e2db75058e86a34a1b6148fa7"
+version = "5.7.0"
+source = "git+https://github.com/longbridge/openapi.git?rev=8cca2709cce0db08c5838be252f896d09fc4777e#8cca2709cce0db08c5838be252f896d09fc4777e"
 dependencies = [
  "bitflags 2.10.0",
  "num-traits",
@@ -2670,16 +2670,16 @@ dependencies = [
 
 [[package]]
 name = "longbridge-geo"
-version = "5.6.1"
-source = "git+https://github.com/longbridge/openapi.git?rev=a6eca6325099057e2db75058e86a34a1b6148fa7#a6eca6325099057e2db75058e86a34a1b6148fa7"
+version = "5.7.0"
+source = "git+https://github.com/longbridge/openapi.git?rev=8cca2709cce0db08c5838be252f896d09fc4777e#8cca2709cce0db08c5838be252f896d09fc4777e"
 dependencies = [
  "reqwest",
 ]
 
 [[package]]
 name = "longbridge-httpcli"
-version = "5.6.1"
-source = "git+https://github.com/longbridge/openapi.git?rev=a6eca6325099057e2db75058e86a34a1b6148fa7#a6eca6325099057e2db75058e86a34a1b6148fa7"
+version = "5.7.0"
+source = "git+https://github.com/longbridge/openapi.git?rev=8cca2709cce0db08c5838be252f896d09fc4777e#8cca2709cce0db08c5838be252f896d09fc4777e"
 dependencies = [
  "dotenv",
  "eventsource-stream",
@@ -2701,8 +2701,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-oauth"
-version = "5.6.1"
-source = "git+https://github.com/longbridge/openapi.git?rev=a6eca6325099057e2db75058e86a34a1b6148fa7#a6eca6325099057e2db75058e86a34a1b6148fa7"
+version = "5.7.0"
+source = "git+https://github.com/longbridge/openapi.git?rev=8cca2709cce0db08c5838be252f896d09fc4777e#8cca2709cce0db08c5838be252f896d09fc4777e"
 dependencies = [
  "dirs 6.0.0",
  "futures-util",
@@ -2718,8 +2718,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-proto"
-version = "5.6.1"
-source = "git+https://github.com/longbridge/openapi.git?rev=a6eca6325099057e2db75058e86a34a1b6148fa7#a6eca6325099057e2db75058e86a34a1b6148fa7"
+version = "5.7.0"
+source = "git+https://github.com/longbridge/openapi.git?rev=8cca2709cce0db08c5838be252f896d09fc4777e#8cca2709cce0db08c5838be252f896d09fc4777e"
 dependencies = [
  "prost 0.14.3",
  "serde",
@@ -2727,7 +2727,7 @@ dependencies = [
 
 [[package]]
 name = "longbridge-terminal"
-version = "0.33.0"
+version = "0.34.0"
 dependencies = [
  "aes-gcm",
  "ansi-parser",
@@ -2794,6 +2794,7 @@ dependencies = [
  "tui-input",
  "tui-markdown",
  "unicode-width 0.1.14",
+ "url",
  "uuid",
  "whoami",
  "windows-sys 0.48.0",
@@ -2801,8 +2802,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-wscli"
-version = "5.6.1"
-source = "git+https://github.com/longbridge/openapi.git?rev=a6eca6325099057e2db75058e86a34a1b6148fa7#a6eca6325099057e2db75058e86a34a1b6148fa7"
+version = "5.7.0"
+source = "git+https://github.com/longbridge/openapi.git?rev=8cca2709cce0db08c5838be252f896d09fc4777e#8cca2709cce0db08c5838be252f896d09fc4777e"
 dependencies = [
  "byteorder",
  "flate2",

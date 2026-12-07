@@ -1,7 +1,7 @@
 [package]
 edition = "2021"
 name = "longbridge-terminal"
-version = "0.33.0"
+version = "0.34.0"
 license = "Apache-2.0"
 
 [[bin]]
@@ -38,7 +38,7 @@ dashmap = "6.1"
 dirs = "5.0"
 csv = "1"
 # TODO: swap back to a released version once estimate_multileg ships in a crates.io release.
-longbridge = { git = "https://github.com/longbridge/openapi.git", rev = "a6eca6325099057e2db75058e86a34a1b6148fa7" }
+longbridge = { git = "https://github.com/longbridge/openapi.git", rev = "8cca2709cce0db08c5838be252f896d09fc4777e" }
 longbridge-ai-acp = { git = "https://github.com/longbridge/longbridge-ai-acp.git", branch = "main" }
 futures = "0.3.28"
 open = "5"
@@ -86,6 +86,7 @@ tracing-subscriber = { version = "0.3.17", features = [
 ] }
 tui-input = "0.15"
 unicode-width = "0.1.11"
+url = "2"
 bitflags = "2.10.0"
 async-trait = "0.1"
 regex = "1.12.3"
