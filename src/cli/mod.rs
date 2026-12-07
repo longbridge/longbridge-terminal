@@ -1145,10 +1145,10 @@ pub enum Commands {
         /// Leg symbol in <CODE>.<MARKET> format (options, plus the underlying for covered strategies); repeat --leg for each leg  (REQUIRED)
         #[arg(long = "leg", required = true)]
         legs: Vec<String>,
-        /// Order type: LO | MO | ELO | ALO | AO  (case-insensitive, default: LO; MO / AO need no --price)
+        /// Order type: LO | MO  (case-insensitive, default: LO; MO needs no --price). Other order types are not supported for multi-leg estimates
         #[arg(long, default_value = "LO")]
         order_type: String,
-        /// Net limit price for the combination as a decimal string (required for limit types LO / ELO / ALO; not used by the estimate itself)
+        /// Net limit price for the combination as a decimal string (required for LO; not used by the estimate itself)
         #[arg(long)]
         price: Option<String>,
     },

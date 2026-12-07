@@ -1657,16 +1657,18 @@ fn parse_multileg_strategy(s: &str) -> Result<MultiLegStrategy> {
 }
 
 /// Whether an order type is priced by `--price` (limit-style orders).
-fn order_type_requires_price(order_type: OrderType) -> bool {
-    matches!(
-        order_type,
-        OrderType::LO
-            | OrderType::ELO
-            | OrderType::ALO
-            | OrderType::ODD
-            | OrderType::SLO
-            | OrderType::LIT
-    )
+/// Parse `--order-type` for `estimate-multileg`. The endpoint only takes LO and
+/// MO (anything else is answered with 602001 "value must be in list"), so other
+/// order types are rejected before the request with the accepted values.
+fn parse_multileg_order_type(s: &str) -> Result<OrderType> {
+    match s.trim().to_uppercase().as_str() {
+        "LO" => Ok(OrderType::LO),
+        "MO" => Ok(OrderType::MO),
+        _ => bail!(
+            "Unsupported order type '{}' for estimate-multileg. Use: LO MO",
+            s.trim()
+        ),
+    }
 }
 
 /// Parse `--quantity`, which must be a positive number of combinations.
@@ -1712,14 +1714,14 @@ pub async fn cmd_estimate_multileg(
         "sell" => OrderSide::Sell,
         _ => bail!("Unknown side '{side}'. Use: Buy Sell"),
     };
-    let ot = parse_order_type(order_type)?;
+    let ot = parse_multileg_order_type(order_type)?;
     let strategy_val = parse_multileg_strategy(strategy)?;
     let qty = parse_multileg_quantity(quantity)?;
     let price_dec = price
         .as_deref()
         .map(|p| Decimal::from_str(p).map_err(|_| anyhow::anyhow!("Invalid price: {p}")))
         .transpose()?;
-    if order_type_requires_price(ot) && price_dec.is_none() {
+    if ot == OrderType::LO && price_dec.is_none() {
         bail!("--price is required for order type {ot}");
     }
 
@@ -3267,9 +3269,13 @@ mod tests {
     }
 
     #[test]
-    fn multileg_limit_order_types_require_price() {
-        assert!(order_type_requires_price(OrderType::LO));
-        assert!(!order_type_requires_price(OrderType::MO));
+    fn multileg_accepts_only_lo_and_mo() {
+        assert_eq!(parse_multileg_order_type(" lo ").unwrap(), OrderType::LO);
+        assert_eq!(parse_multileg_order_type("MO").unwrap(), OrderType::MO);
+        for other in ["ELO", "ALO", "AO", "ODD", "SLO", "LIT", "MIT", ""] {
+            let err = parse_multileg_order_type(other).unwrap_err().to_string();
+            assert!(err.contains("Use: LO MO"), "{other}: {err}");
+        }
     }
 
     #[test]
