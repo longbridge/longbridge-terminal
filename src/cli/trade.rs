@@ -1446,6 +1446,13 @@ fn replace_options(
         opts = opts.price(price_dec);
     }
     // `clear` sends the order now; a time reschedules it.
+    if delayed_until.is_some_and(|raw| !is_delayed_none(raw)) && price.is_none() {
+        // The API answers 602001 "price and quantity should not be empty".
+        bail!(
+            "--delayed-until on replace also needs --price: pass the order's current price \
+             (see `order detail`) to keep it"
+        );
+    }
     let mut new_delayed_local = None;
     let new_delayed = match delayed_until {
         Some(raw) if is_delayed_clear(raw) => {
@@ -4462,14 +4469,14 @@ mod delayed_until_tests {
     #[test]
     fn replace_sends_a_new_time_or_the_clear_marker() {
         let at = in_three_days();
-        let (opts, utc, _) =
-            replace_options("1", 100, None, Some(&at.to_string())).expect("a new time must build");
+        let (opts, utc, _) = replace_options("1", 100, Some("400"), Some(&at.to_string()))
+            .expect("a new time must build");
         let sent = serde_json::to_value(&opts).expect("the options must serialize");
         assert_eq!(sent["delayed_until"], serde_json::json!(at));
         assert!(utc.is_some_and(|u| u.ends_with('Z')));
         for clear in ["clear", "1"] {
             let (opts, shown, _) =
-                replace_options("1", 100, None, Some(clear)).expect("clear must build");
+                replace_options("1", 100, Some("400"), Some(clear)).expect("clear must build");
             let sent = serde_json::to_value(&opts).expect("the options must serialize");
             assert_eq!(sent["delayed_until"], serde_json::json!(1), "{clear}");
             assert_eq!(shown.as_deref(), Some("clear"));
@@ -4480,6 +4487,17 @@ mod delayed_until_tests {
             sent.get("delayed_until").is_none() && shown.is_none(),
             "{sent}"
         );
+    }
+
+    /// The API answers 602001 for a replace without a price (checked on HK and
+    /// US accounts), so the preview says so first.
+    #[test]
+    fn changing_the_time_needs_the_price() {
+        for delayed in [in_three_days().to_string(), "clear".to_string()] {
+            let err = replace_options("1", 100, None, Some(&delayed))
+                .expect_err("a time change without --price must fail");
+            assert!(err.to_string().contains("--price"), "{delayed}: {err}");
+        }
     }
 
     #[test]

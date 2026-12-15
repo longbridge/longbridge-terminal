@@ -4022,7 +4022,7 @@ pub enum OrderCmd {
     /// a before/after preview; the live order is left untouched.
     /// --qty is required. --price is optional (omit to keep current price).
     /// Example: longbridge order replace 701276261045858304 --qty 200 --price 255.00
-    /// Example: longbridge order replace 701276261045858304 --qty 200 --delayed-until clear
+    /// Example: longbridge order replace 701276261045858304 --qty 200 --price 255.00 --delayed-until clear
     /// Example: longbridge order replace 701276261045858304 --qty 200 --execute 473
     Replace {
         /// Order ID to modify
@@ -4035,7 +4035,8 @@ pub enum OrderCmd {
         price: Option<String>,
         /// New submit time of a time-condition order (Unix seconds or RFC3339
         /// with an offset, up to 90 days ahead), or `clear` (or `1`) to submit
-        /// it now; `0` keeps the current time
+        /// it now; `0` keeps the current time. Needs --price (the current one
+        /// to keep it)
         #[arg(long, value_name = "TIME|clear")]
         delayed_until: Option<String>,
         /// Confirmation code from the preview. WITHOUT THIS NOTHING IS SENT.
