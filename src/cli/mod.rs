@@ -4033,10 +4033,14 @@ pub enum OrderCmd {
         /// New limit price as a decimal string, e.g. 255.00 (optional)
         #[arg(long)]
         price: Option<String>,
+        /// New trigger price (LIT / MIT orders)
+        #[arg(long)]
+        trigger_price: Option<String>,
         /// New submit time of a time-condition order (Unix seconds or RFC3339
         /// with an offset, up to 90 days ahead), or `clear` (or `1`) to submit
-        /// it now; `0` keeps the current time. Needs --price (the current one
-        /// to keep it)
+        /// it now; `0` keeps the current time. Also pass the order's price
+        /// flags (--price for a limit order, --trigger-price for MIT, both for
+        /// LIT); pass the current values to change only the time
         #[arg(long, value_name = "TIME|clear")]
         delayed_until: Option<String>,
         /// Confirmation code from the preview. WITHOUT THIS NOTHING IS SENT.
@@ -4932,11 +4936,20 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
                 order_id,
                 qty,
                 price,
+                trigger_price,
                 delayed_until,
                 execute,
             }) => {
-                trade::cmd_replace_order(order_id, qty, price, delayed_until, execute, format)
-                    .await
+                trade::cmd_replace_order(
+                    order_id,
+                    qty,
+                    price,
+                    trigger_price,
+                    delayed_until,
+                    execute,
+                    format,
+                )
+                .await
             }
             None => trade::cmd_orders(history, start, end, symbol, action, page, limit, format, verbose).await,
         },

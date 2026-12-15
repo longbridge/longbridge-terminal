@@ -992,7 +992,7 @@ async fn ap_preview_order_summary(order_id: &str) -> Option<serde_json::Value> {
             other => Some(other.to_string()),
         }
     };
-    Some(serde_json::json!({
+    let mut summary = serde_json::json!({
         "symbol": pick("symbol"),
         "side": pick("side").or_else(|| pick("action")),
         // Non-US `OrderDetail` serialises the enum verbatim ("FilledStatus");
@@ -1001,7 +1001,14 @@ async fn ap_preview_order_summary(order_id: &str) -> Option<serde_json::Value> {
         "quantity": pick("quantity"),
         "executed_quantity": pick("executed_quantity"),
         "price": pick("price"),
-    }))
+    });
+    // Only when set, so a summary without them reads as before.
+    for key in ["order_type", "trigger_price"] {
+        if let Some(v) = pick(key) {
+            summary[key] = serde_json::Value::String(v);
+        }
+    }
+    Some(summary)
 }
 
 /// The cancel/replace preview summary of a raw `/v1/us/orders/{id}` body
@@ -1029,6 +1036,11 @@ fn us_order_summary(full: &serde_json::Value) -> serde_json::Value {
         "executed_quantity": pick("executed_qty"),
         "price": pick("price"),
     });
+    for key in ["order_type", "trigger_price"] {
+        if let Some(v) = pick(key) {
+            summary[key] = serde_json::Value::String(v);
+        }
+    }
     let (key, security) = match pick("symbol") {
         Some(symbol) => ("symbol", Some(symbol)),
         None => ("counter_id", pick("counter_id")),
@@ -1053,7 +1065,9 @@ fn print_order_summary(summary: Option<&serde_json::Value>, order_id: &str) {
         ("Status", "status"),
         ("Quantity", "quantity"),
         ("Filled", "executed_quantity"),
+        ("Order type", "order_type"),
         ("Price", "price"),
+        ("Trigger price", "trigger_price"),
     ] {
         if let Some(v) = summary.get(key).and_then(serde_json::Value::as_str) {
             println!("  {label:<18}{v}");
@@ -1427,6 +1441,32 @@ pub async fn cmd_cancel_order(
     Ok(())
 }
 
+/// The price flags an `order replace` of an order of `order_type` must carry
+/// when it changes `--delayed-until`, that this run leaves out. The API
+/// rejects the replace otherwise with 602001 ("price and quantity should not
+/// be empty" for LO, "quantity and trigger price should not be empty" for
+/// MIT; checked on HK and US accounts). A market order needs neither.
+fn delayed_replace_missing(
+    order_type: &str,
+    has_price: bool,
+    has_trigger: bool,
+) -> Vec<&'static str> {
+    let (price, trigger) = match order_type.to_ascii_uppercase().as_str() {
+        "LO" | "ELO" | "ALO" | "ODD" | "SLO" => (true, false),
+        "MIT" => (false, true),
+        "LIT" => (true, true),
+        _ => (false, false),
+    };
+    let mut missing = Vec::new();
+    if price && !has_price {
+        missing.push("--price");
+    }
+    if trigger && !has_trigger {
+        missing.push("--trigger-price");
+    }
+    missing
+}
+
 /// The request `order replace` sends, with the new submit time as RFC3339
 /// UTC (or `clear`) and on the clock it was written in, for the preview.
 type ReplaceRequest = (ReplaceOrderOptions, Option<String>, Option<String>);
@@ -1436,6 +1476,7 @@ fn replace_options(
     order_id: &str,
     quantity: u64,
     price: Option<&str>,
+    trigger_price: Option<&str>,
     delayed_until: Option<&str>,
 ) -> Result<ReplaceRequest> {
     let qty_dec = Decimal::from(quantity);
@@ -1446,12 +1487,10 @@ fn replace_options(
         opts = opts.price(price_dec);
     }
     // `clear` sends the order now; a time reschedules it.
-    if delayed_until.is_some_and(|raw| !is_delayed_none(raw)) && price.is_none() {
-        // The API answers 602001 "price and quantity should not be empty".
-        bail!(
-            "--delayed-until on replace also needs --price: pass the order's current price \
-             (see `order detail`) to keep it"
-        );
+    if let Some(tp) = trigger_price {
+        let tp_dec =
+            Decimal::from_str(tp).map_err(|_| anyhow::anyhow!("Invalid trigger price: {tp}"))?;
+        opts = opts.trigger_price(tp_dec);
     }
     let mut new_delayed_local = None;
     let new_delayed = match delayed_until {
@@ -1474,6 +1513,7 @@ pub async fn cmd_replace_order(
     order_id: String,
     qty: Option<u64>,
     price: Option<String>,
+    trigger_price: Option<String>,
     delayed_until: Option<String>,
     execute: Option<String>,
     format: &OutputFormat,
@@ -1483,6 +1523,7 @@ pub async fn cmd_replace_order(
         &order_id,
         quantity,
         price.as_deref(),
+        trigger_price.as_deref(),
         delayed_until.as_deref(),
     )?;
 
@@ -1491,12 +1532,33 @@ pub async fn cmd_replace_order(
         &quantity.to_string(),
         price.as_deref().unwrap_or(""),
     );
+    if let Some(ref tp) = trigger_price {
+        scope = scope.and("trigger", tp);
+    }
     if let Some(ref d) = new_delayed {
         scope = scope.and("delayed until", d);
     }
     // Two-step by design: without --execute this previews and changes nothing.
     let Some(code) = execute else {
         let summary = preview_order_summary(&order_id).await?;
+        // A time change needs the order's own price flags; checked here, where
+        // the order's type is known, so no code is issued for a replace the
+        // API would refuse.
+        let order_type = summary
+            .as_ref()
+            .and_then(|s| s.get("order_type"))
+            .and_then(serde_json::Value::as_str);
+        if let (Some(_), Some(order_type)) = (&new_delayed, order_type) {
+            let missing =
+                delayed_replace_missing(order_type, price.is_some(), trigger_price.is_some());
+            if !missing.is_empty() {
+                bail!(
+                    "--delayed-until on this {order_type} order also needs {}: pass the order's \
+                     current values (shown by `order detail`) to keep them",
+                    missing.join(" and ")
+                );
+            }
+        }
         let confirmation = scope.code();
         match format {
             OutputFormat::Json => {
@@ -1508,6 +1570,7 @@ pub async fn cmd_replace_order(
                     "current": summary,
                     "new_quantity": quantity,
                     "new_price": price,
+                    "new_trigger_price": trigger_price,
                     "new_delayed_until": new_delayed,
                     "new_delayed_until_local": new_delayed_local,
                     "confirmation_code": confirmation,
@@ -1526,6 +1589,9 @@ pub async fn cmd_replace_order(
                     "New price",
                     price.as_deref().unwrap_or("(unchanged)")
                 );
+                if let Some(ref tp) = trigger_price {
+                    println!("  {:<18}{tp}", "New trigger price");
+                }
                 if let Some(ref d) = new_delayed {
                     let shown = match &new_delayed_local {
                         _ if d == DELAYED_CLEAR => "(cleared: submit now)".to_string(),
@@ -4421,8 +4487,8 @@ mod tests {
 #[cfg(test)]
 mod delayed_until_tests {
     use super::{
-        delayed_local, delayed_order_types, fmt_rfc3339, is_delayed_clear, is_delayed_none,
-        parse_delayed_until, replace_options, submit_options,
+        delayed_local, delayed_order_types, delayed_replace_missing, fmt_rfc3339, is_delayed_clear,
+        is_delayed_none, parse_delayed_until, replace_options, submit_options,
     };
     use longbridge::trade::{OrderSide, OrderType};
 
@@ -4469,19 +4535,20 @@ mod delayed_until_tests {
     #[test]
     fn replace_sends_a_new_time_or_the_clear_marker() {
         let at = in_three_days();
-        let (opts, utc, _) = replace_options("1", 100, Some("400"), Some(&at.to_string()))
+        let (opts, utc, _) = replace_options("1", 100, Some("400"), None, Some(&at.to_string()))
             .expect("a new time must build");
         let sent = serde_json::to_value(&opts).expect("the options must serialize");
         assert_eq!(sent["delayed_until"], serde_json::json!(at));
         assert!(utc.is_some_and(|u| u.ends_with('Z')));
         for clear in ["clear", "1"] {
-            let (opts, shown, _) =
-                replace_options("1", 100, Some("400"), Some(clear)).expect("clear must build");
+            let (opts, shown, _) = replace_options("1", 100, Some("400"), None, Some(clear))
+                .expect("clear must build");
             let sent = serde_json::to_value(&opts).expect("the options must serialize");
             assert_eq!(sent["delayed_until"], serde_json::json!(1), "{clear}");
             assert_eq!(shown.as_deref(), Some("clear"));
         }
-        let (opts, shown, _) = replace_options("1", 100, None, Some("0")).expect("0 must build");
+        let (opts, shown, _) =
+            replace_options("1", 100, None, None, Some("0")).expect("0 must build");
         let sent = serde_json::to_value(&opts).expect("the options must serialize");
         assert!(
             sent.get("delayed_until").is_none() && shown.is_none(),
@@ -4489,15 +4556,28 @@ mod delayed_until_tests {
         );
     }
 
-    /// The API answers 602001 for a replace without a price (checked on HK and
-    /// US accounts), so the preview says so first.
+    /// The API answers 602001 when a time change leaves out the order's price
+    /// fields (checked on HK and US accounts: LO needs a price, MIT a trigger
+    /// price); a market order needs neither.
     #[test]
-    fn changing_the_time_needs_the_price() {
-        for delayed in [in_three_days().to_string(), "clear".to_string()] {
-            let err = replace_options("1", 100, None, Some(&delayed))
-                .expect_err("a time change without --price must fail");
-            assert!(err.to_string().contains("--price"), "{delayed}: {err}");
-        }
+    fn a_time_change_names_the_price_flags_it_needs() {
+        assert_eq!(delayed_replace_missing("LO", false, false), ["--price"]);
+        assert_eq!(
+            delayed_replace_missing("MIT", true, false),
+            ["--trigger-price"]
+        );
+        assert_eq!(
+            delayed_replace_missing("LIT", false, false),
+            ["--price", "--trigger-price"]
+        );
+        assert_eq!(
+            delayed_replace_missing("LO", true, false),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            delayed_replace_missing("MO", false, false),
+            Vec::<&str>::new()
+        );
     }
 
     #[test]
