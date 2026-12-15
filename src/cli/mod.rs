@@ -3869,7 +3869,9 @@ pub enum OrderCmd {
         /// Expiry date for GTD orders in YYYY-MM-DD format (required when --tif gtd)
         #[arg(long)]
         expire_date: Option<String>,
-        /// Outside regular trading hours: `RTH_ONLY` | `ANY_TIME` | `OVERNIGHT` (US market only)
+        /// Outside regular trading hours: `RTH_ONLY` | `ANY_TIME` | `OVERNIGHT` |
+        /// `OPTION_PRE_MARKET` | `PRE_MARKET_AND_OVERNIGHT` (US market only; the
+        /// last two are for US options)| `ANY_TIME` | `OVERNIGHT` (US market only)
         #[arg(long)]
         outside_rth: Option<String>,
         /// Order remark (max 255 characters)
@@ -3954,7 +3956,9 @@ pub enum OrderCmd {
         /// Expiry date for GTD orders in YYYY-MM-DD format (required when --tif gtd)
         #[arg(long)]
         expire_date: Option<String>,
-        /// Outside regular trading hours: `RTH_ONLY` | `ANY_TIME` | `OVERNIGHT` (US market only)
+        /// Outside regular trading hours: `RTH_ONLY` | `ANY_TIME` | `OVERNIGHT` |
+        /// `OPTION_PRE_MARKET` | `PRE_MARKET_AND_OVERNIGHT` (US market only; the
+        /// last two are for US options)| `ANY_TIME` | `OVERNIGHT` (US market only)
         #[arg(long)]
         outside_rth: Option<String>,
         /// Order remark (max 255 characters)

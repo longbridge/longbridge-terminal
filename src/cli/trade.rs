@@ -895,7 +895,12 @@ pub fn parse_outside_rth(s: &str) -> Result<OutsideRTH> {
         "RTH_ONLY" => Ok(OutsideRTH::RTHOnly),
         "ANY_TIME" => Ok(OutsideRTH::AnyTime),
         "OVERNIGHT" => Ok(OutsideRTH::Overnight),
-        _ => bail!("Unknown outside-rth '{s}'. Use: RTH_ONLY ANY_TIME OVERNIGHT"),
+        "OPTION_PRE_MARKET" => Ok(OutsideRTH::OptionPreMarket),
+        "PRE_MARKET_AND_OVERNIGHT" => Ok(OutsideRTH::PreMarketAndOvernight),
+        _ => bail!(
+            "Unknown outside-rth '{s}'. Use: RTH_ONLY ANY_TIME OVERNIGHT OPTION_PRE_MARKET \
+             PRE_MARKET_AND_OVERNIGHT"
+        ),
     }
 }
 
@@ -4480,6 +4485,30 @@ mod tests {
         assert_eq!(
             keys, execs,
             "order executions JSON keys equal the schema fields"
+        );
+    }
+
+    #[test]
+    fn parse_outside_rth_accepts_every_documented_value() {
+        for (input, want) in [
+            ("RTH_ONLY", OutsideRTH::RTHOnly),
+            ("any_time", OutsideRTH::AnyTime),
+            ("OVERNIGHT", OutsideRTH::Overnight),
+            ("OPTION_PRE_MARKET", OutsideRTH::OptionPreMarket),
+            (
+                "pre_market_and_overnight",
+                OutsideRTH::PreMarketAndOvernight,
+            ),
+        ] {
+            assert_eq!(
+                super::parse_outside_rth(input).expect("documented outside-rth value parses"),
+                want,
+                "outside-rth {input}"
+            );
+        }
+        assert!(
+            super::parse_outside_rth("SOMETIME").is_err(),
+            "unknown outside-rth is rejected"
         );
     }
 }
