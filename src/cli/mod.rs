@@ -3885,7 +3885,8 @@ pub enum OrderCmd {
         tif: String,
         /// Time-condition order: hold it and submit it at this time (up to 90
         /// days ahead). Unix seconds or RFC3339 with an offset, e.g.
-        /// 2026-12-16T09:30:00+08:00. Order types: LO, ELO (HK), MO, LIT, MIT
+        /// 2026-12-16T09:30:00+08:00. Order types: LO, ELO (HK), MO, LIT, MIT;
+        /// other markets than HK/US/SG take LO, MO. `0` means a regular order
         #[arg(long, value_name = "TIME")]
         delayed_until: Option<String>,
         /// Confirmation code from the preview. WITHOUT THIS NOTHING IS SENT.
@@ -3969,7 +3970,8 @@ pub enum OrderCmd {
         tif: String,
         /// Time-condition order: hold it and submit it at this time (up to 90
         /// days ahead). Unix seconds or RFC3339 with an offset, e.g.
-        /// 2026-12-16T09:30:00+08:00. Order types: LO, ELO (HK), MO, LIT, MIT
+        /// 2026-12-16T09:30:00+08:00. Order types: LO, ELO (HK), MO, LIT, MIT;
+        /// other markets than HK/US/SG take LO, MO. `0` means a regular order
         #[arg(long, value_name = "TIME")]
         delayed_until: Option<String>,
         /// Confirmation code from the preview. WITHOUT THIS NOTHING IS SENT.
@@ -4032,7 +4034,8 @@ pub enum OrderCmd {
         #[arg(long)]
         price: Option<String>,
         /// New submit time of a time-condition order (Unix seconds or RFC3339
-        /// with an offset, up to 90 days ahead), or `clear` to submit it now
+        /// with an offset, up to 90 days ahead), or `clear` (or `1`) to submit
+        /// it now; `0` keeps the current time
         #[arg(long, value_name = "TIME|clear")]
         delayed_until: Option<String>,
         /// Confirmation code from the preview. WITHOUT THIS NOTHING IS SENT.

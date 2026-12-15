@@ -1061,15 +1061,46 @@ fn print_order_summary(summary: Option<&serde_json::Value>, order_id: &str) {
     }
 }
 
-/// Order types a time-condition (`--delayed-until`) order can take: LO / MO /
-/// LIT / MIT in every market, plus ELO in Hong Kong.
-const DELAYED_ORDER_TYPES: &[OrderType] = &[
-    OrderType::LO,
-    OrderType::ELO,
-    OrderType::MO,
-    OrderType::LIT,
-    OrderType::MIT,
-];
+/// Order types a time-condition (`--delayed-until`) order can take, by the
+/// symbol's market: LO / MO / LIT / MIT for US and Singapore, plus ELO in
+/// Hong Kong. Other markets (crypto) take LO / MO.
+fn delayed_order_types(symbol: &str) -> &'static [OrderType] {
+    let market = symbol.rsplit_once('.').map(|(_, m)| m.to_ascii_uppercase());
+    match market.as_deref() {
+        Some("HK") => &[
+            OrderType::LO,
+            OrderType::ELO,
+            OrderType::MO,
+            OrderType::LIT,
+            OrderType::MIT,
+        ],
+        Some("US" | "SG") => &[OrderType::LO, OrderType::MO, OrderType::LIT, OrderType::MIT],
+        _ => &[OrderType::LO, OrderType::MO],
+    }
+}
+
+/// `--delayed-until 0`: no time condition (`buy` / `sell`), or keep the
+/// current one (`replace`), as `0` means in the HTTP API.
+fn is_delayed_none(raw: &str) -> bool {
+    raw.trim() == "0"
+}
+
+/// `clear`, or `1` as in the HTTP API: turn the order into a regular one.
+fn is_delayed_clear(raw: &str) -> bool {
+    let raw = raw.trim();
+    raw.eq_ignore_ascii_case(DELAYED_CLEAR) || raw == "1"
+}
+
+/// `at` on the clock the user wrote it in: the offset of an RFC3339 value, or
+/// this machine's local offset for Unix seconds. The preview shows it beside
+/// UTC, so `09:30+08:00` is not shown only as `01:30Z`.
+fn delayed_local(at: OffsetDateTime, raw: &str) -> String {
+    let offset = OffsetDateTime::parse(raw.trim(), &time::format_description::well_known::Rfc3339)
+        .map(OffsetDateTime::offset)
+        .or_else(|_| time::UtcOffset::local_offset_at(at))
+        .unwrap_or(time::UtcOffset::UTC);
+    fmt_rfc3339(at.to_offset(offset))
+}
 
 /// The `--delayed-until` value of `order replace` that turns a time-condition
 /// order back into a regular one.
@@ -1132,13 +1163,17 @@ pub async fn cmd_submit_order(
     let ot = parse_order_type(&order_type)?;
     let tif_val = parse_tif(&tif)?;
     let qty = Decimal::from(quantity);
-    let delayed_at = match delayed_until.as_deref() {
+    let delayed_raw = delayed_until.as_deref().filter(|raw| !is_delayed_none(raw));
+    let delayed_at = match delayed_raw {
         Some(raw) => {
-            if !DELAYED_ORDER_TYPES.contains(&ot) {
+            let allowed = delayed_order_types(&symbol);
+            if !allowed.contains(&ot) {
+                let names: Vec<String> = allowed.iter().map(|t| format!("{t:?}")).collect();
                 bail!(
-                    "A {} order cannot be a time-condition order; --delayed-until supports \
-                     LO, ELO (HK only), MO, LIT and MIT",
-                    order_type.to_uppercase()
+                    "A {} order on {symbol} cannot be a time-condition order; --delayed-until \
+                     supports {} there",
+                    order_type.to_uppercase(),
+                    names.join(", ")
                 );
             }
             Some(parse_delayed_until(raw)?)
@@ -1146,6 +1181,9 @@ pub async fn cmd_submit_order(
         None => None,
     };
     let delayed_display = delayed_at.map(fmt_rfc3339);
+    let delayed_local_display = delayed_at
+        .zip(delayed_raw)
+        .map(|(at, raw)| delayed_local(at, raw));
 
     let mut opts = SubmitOrderOptions::new(symbol.clone(), ot, side, qty, tif_val);
     if let Some(ref p) = price {
@@ -1250,6 +1288,7 @@ pub async fn cmd_submit_order(
                     "expire_date": expire_date,
                     "outside_rth": outside_rth,
                     "delayed_until": delayed_display,
+                    "delayed_until_local": delayed_local_display,
                     "remark": remark,
                     "last_price": last.map(|d| d.to_string()),
                     "estimated_amount": estimated.map(|d| d.to_string()),
@@ -1267,8 +1306,8 @@ pub async fn cmd_submit_order(
                 println!("  {:<18}{}", "Order type", order_type.to_uppercase());
                 println!("  {:<18}{price_display}", "Price");
                 println!("  {:<18}{}", "Time in force", tif.to_lowercase());
-                if let Some(ref at) = delayed_display {
-                    println!("  {:<18}{at} (held until then)", "Submit at");
+                if let (Some(utc), Some(local)) = (&delayed_display, &delayed_local_display) {
+                    println!("  {:<18}{local} ({utc}; held until then)", "Submit at");
                 }
                 if let Some(p) = last {
                     println!("  {:<18}{p}", "Last price");
@@ -1366,17 +1405,19 @@ pub async fn cmd_replace_order(
         opts = opts.price(price_dec);
     }
     // `clear` sends the order now; a time reschedules it.
+    let mut new_delayed_local = None;
     let new_delayed = match delayed_until.as_deref() {
-        Some(raw) if raw.trim().eq_ignore_ascii_case(DELAYED_CLEAR) => {
+        Some(raw) if is_delayed_clear(raw) => {
             opts = opts.clear_delayed_until();
             Some(DELAYED_CLEAR.to_string())
         }
-        Some(raw) => {
+        Some(raw) if !is_delayed_none(raw) => {
             let at = parse_delayed_until(raw)?;
             opts = opts.delayed_until(at);
+            new_delayed_local = Some(delayed_local(at, raw));
             Some(fmt_rfc3339(at))
         }
-        None => None,
+        _ => None,
     };
 
     let mut scope = crate::utils::dry_run::Scope::replace(
@@ -1402,6 +1443,7 @@ pub async fn cmd_replace_order(
                     "new_quantity": quantity,
                     "new_price": price,
                     "new_delayed_until": new_delayed,
+                    "new_delayed_until_local": new_delayed_local,
                     "confirmation_code": confirmation,
                     "message": crate::utils::dry_run::message(&confirmation, "apply this change"),
                 });
@@ -1419,10 +1461,10 @@ pub async fn cmd_replace_order(
                     price.as_deref().unwrap_or("(unchanged)")
                 );
                 if let Some(ref d) = new_delayed {
-                    let shown = if d == DELAYED_CLEAR {
-                        "(cleared: submit now)"
-                    } else {
-                        d.as_str()
+                    let shown = match &new_delayed_local {
+                        _ if d == DELAYED_CLEAR => "(cleared: submit now)".to_string(),
+                        Some(local) => format!("{local} ({d})"),
+                        None => d.clone(),
                     };
                     println!("  {:<18}{shown}", "New submit at");
                 }
@@ -4312,7 +4354,40 @@ mod tests {
 
 #[cfg(test)]
 mod delayed_until_tests {
-    use super::{fmt_rfc3339, parse_delayed_until};
+    use super::{
+        delayed_local, delayed_order_types, fmt_rfc3339, is_delayed_clear, is_delayed_none,
+        parse_delayed_until,
+    };
+    use longbridge::trade::OrderType;
+
+    #[test]
+    fn the_openapi_zero_and_one_keep_their_meaning() {
+        assert!(is_delayed_none("0"));
+        assert!(is_delayed_clear("1"));
+        assert!(is_delayed_clear(" Clear "));
+        assert!(!is_delayed_none("1767225600"));
+        assert!(!is_delayed_clear("1767225600"));
+    }
+
+    #[test]
+    fn order_types_follow_the_market() {
+        assert!(delayed_order_types("700.HK").contains(&OrderType::ELO));
+        assert!(!delayed_order_types("AAPL.US").contains(&OrderType::ELO));
+        assert!(delayed_order_types("AAPL.US").contains(&OrderType::MIT));
+        assert_eq!(
+            delayed_order_types("BTCUSD.HAS"),
+            &[OrderType::LO, OrderType::MO]
+        );
+    }
+
+    #[test]
+    fn the_local_time_keeps_the_offset_the_user_wrote() {
+        let at = time::macros::datetime!(2026-12-16 01:30 UTC);
+        assert_eq!(
+            delayed_local(at, "2026-12-16T09:30:00+08:00"),
+            "2026-12-16T09:30:00+08:00"
+        );
+    }
     use time::OffsetDateTime;
 
     fn ahead(days: i64) -> OffsetDateTime {
