@@ -1142,6 +1142,91 @@ pub fn parse_delayed_until(raw: &str) -> Result<OffsetDateTime> {
     Ok(at.to_offset(time::UtcOffset::UTC))
 }
 
+/// Validate `order buy` / `order sell` arguments and build the request that
+/// is sent, with the parsed `--delayed-until` (`None` for a regular order).
+fn submit_options(
+    symbol: &str,
+    side: OrderSide,
+    quantity: u64,
+    price: Option<&str>,
+    trigger_price: Option<&str>,
+    trailing_amount: Option<&str>,
+    trailing_percent: Option<&str>,
+    limit_offset: Option<&str>,
+    expire_date: Option<&str>,
+    outside_rth: Option<&str>,
+    remark: Option<&str>,
+    order_type: &str,
+    tif: &str,
+    delayed_until: Option<&str>,
+) -> Result<(SubmitOrderOptions, Option<OffsetDateTime>)> {
+    let ot = parse_order_type(order_type)?;
+    let tif_val = parse_tif(tif)?;
+    let qty = Decimal::from(quantity);
+    let delayed_raw = delayed_until.filter(|raw| !is_delayed_none(raw));
+    let delayed_at = match delayed_raw {
+        Some(raw) => {
+            let allowed = delayed_order_types(symbol);
+            if !allowed.contains(&ot) {
+                let names: Vec<String> = allowed.iter().map(|t| format!("{t:?}")).collect();
+                bail!(
+                    "A {} order on {symbol} cannot be a time-condition order; --delayed-until \
+                     supports {} there",
+                    order_type.to_uppercase(),
+                    names.join(", ")
+                );
+            }
+            Some(parse_delayed_until(raw)?)
+        }
+        None => None,
+    };
+
+    let mut opts = SubmitOrderOptions::new(symbol.to_string(), ot, side, qty, tif_val);
+    if let Some(p) = price {
+        let price_dec = Decimal::from_str(p).map_err(|_| anyhow::anyhow!("Invalid price: {p}"))?;
+        opts = opts.submitted_price(price_dec);
+    }
+    if let Some(tp) = trigger_price {
+        let tp_dec =
+            Decimal::from_str(tp).map_err(|_| anyhow::anyhow!("Invalid trigger price: {tp}"))?;
+        opts = opts.trigger_price(tp_dec);
+    }
+    if let Some(ta) = trailing_amount {
+        let ta_dec =
+            Decimal::from_str(ta).map_err(|_| anyhow::anyhow!("Invalid trailing amount: {ta}"))?;
+        opts = opts.trailing_amount(ta_dec);
+    }
+    if let Some(tp) = trailing_percent {
+        let tp_dec =
+            Decimal::from_str(tp).map_err(|_| anyhow::anyhow!("Invalid trailing percent: {tp}"))?;
+        opts = opts.trailing_percent(tp_dec);
+    }
+    if let Some(lo) = limit_offset {
+        let lo_dec =
+            Decimal::from_str(lo).map_err(|_| anyhow::anyhow!("Invalid limit offset: {lo}"))?;
+        opts = opts.limit_offset(lo_dec);
+    }
+    if let Some(ed) = expire_date {
+        let date = time::Date::parse(
+            ed,
+            &time::format_description::parse("[year]-[month]-[day]")
+                .map_err(|e| anyhow::anyhow!("Date format error: {e}"))?,
+        )
+        .map_err(|_| anyhow::anyhow!("Invalid expire date '{ed}'. Use YYYY-MM-DD"))?;
+        opts = opts.expire_date(date);
+    }
+    if let Some(rth) = outside_rth {
+        opts = opts.outside_rth(parse_outside_rth(rth)?);
+    }
+    if let Some(r) = remark {
+        opts = opts.remark(r.to_string());
+    }
+    if let Some(at) = delayed_at {
+        opts = opts.delayed_until(at);
+    }
+    Ok((opts, delayed_at))
+}
+
 pub async fn cmd_submit_order(
     symbol: String,
     quantity: u64,
@@ -1160,74 +1245,28 @@ pub async fn cmd_submit_order(
     execute: Option<String>,
     format: &OutputFormat,
 ) -> Result<()> {
-    let ot = parse_order_type(&order_type)?;
-    let tif_val = parse_tif(&tif)?;
     let qty = Decimal::from(quantity);
+    let (opts, delayed_at) = submit_options(
+        &symbol,
+        side,
+        quantity,
+        price.as_deref(),
+        trigger_price.as_deref(),
+        trailing_amount.as_deref(),
+        trailing_percent.as_deref(),
+        limit_offset.as_deref(),
+        expire_date.as_deref(),
+        outside_rth.as_deref(),
+        remark.as_deref(),
+        &order_type,
+        &tif,
+        delayed_until.as_deref(),
+    )?;
     let delayed_raw = delayed_until.as_deref().filter(|raw| !is_delayed_none(raw));
-    let delayed_at = match delayed_raw {
-        Some(raw) => {
-            let allowed = delayed_order_types(&symbol);
-            if !allowed.contains(&ot) {
-                let names: Vec<String> = allowed.iter().map(|t| format!("{t:?}")).collect();
-                bail!(
-                    "A {} order on {symbol} cannot be a time-condition order; --delayed-until \
-                     supports {} there",
-                    order_type.to_uppercase(),
-                    names.join(", ")
-                );
-            }
-            Some(parse_delayed_until(raw)?)
-        }
-        None => None,
-    };
     let delayed_display = delayed_at.map(fmt_rfc3339);
     let delayed_local_display = delayed_at
         .zip(delayed_raw)
         .map(|(at, raw)| delayed_local(at, raw));
-
-    let mut opts = SubmitOrderOptions::new(symbol.clone(), ot, side, qty, tif_val);
-    if let Some(ref p) = price {
-        let price_dec = Decimal::from_str(p).map_err(|_| anyhow::anyhow!("Invalid price: {p}"))?;
-        opts = opts.submitted_price(price_dec);
-    }
-    if let Some(ref tp) = trigger_price {
-        let tp_dec =
-            Decimal::from_str(tp).map_err(|_| anyhow::anyhow!("Invalid trigger price: {tp}"))?;
-        opts = opts.trigger_price(tp_dec);
-    }
-    if let Some(ref ta) = trailing_amount {
-        let ta_dec =
-            Decimal::from_str(ta).map_err(|_| anyhow::anyhow!("Invalid trailing amount: {ta}"))?;
-        opts = opts.trailing_amount(ta_dec);
-    }
-    if let Some(ref tp) = trailing_percent {
-        let tp_dec =
-            Decimal::from_str(tp).map_err(|_| anyhow::anyhow!("Invalid trailing percent: {tp}"))?;
-        opts = opts.trailing_percent(tp_dec);
-    }
-    if let Some(ref lo) = limit_offset {
-        let lo_dec =
-            Decimal::from_str(lo).map_err(|_| anyhow::anyhow!("Invalid limit offset: {lo}"))?;
-        opts = opts.limit_offset(lo_dec);
-    }
-    if let Some(ref ed) = expire_date {
-        let date = time::Date::parse(
-            ed,
-            &time::format_description::parse("[year]-[month]-[day]")
-                .map_err(|e| anyhow::anyhow!("Date format error: {e}"))?,
-        )
-        .map_err(|_| anyhow::anyhow!("Invalid expire date '{ed}'. Use YYYY-MM-DD"))?;
-        opts = opts.expire_date(date);
-    }
-    if let Some(ref rth) = outside_rth {
-        opts = opts.outside_rth(parse_outside_rth(rth)?);
-    }
-    if let Some(ref r) = remark {
-        opts = opts.remark(r.clone());
-    }
-    if let Some(at) = delayed_at {
-        opts = opts.delayed_until(at);
-    }
 
     // Confirm before submitting
     let mut price_display = match (price.as_deref(), trigger_price.as_deref()) {
@@ -1388,25 +1427,27 @@ pub async fn cmd_cancel_order(
     Ok(())
 }
 
-pub async fn cmd_replace_order(
-    order_id: String,
-    qty: Option<u64>,
-    price: Option<String>,
-    delayed_until: Option<String>,
-    execute: Option<String>,
-    format: &OutputFormat,
-) -> Result<()> {
-    let quantity = qty.ok_or_else(|| anyhow::anyhow!("--qty is required"))?;
+/// The request `order replace` sends, with the new submit time as RFC3339
+/// UTC (or `clear`) and on the clock it was written in, for the preview.
+type ReplaceRequest = (ReplaceOrderOptions, Option<String>, Option<String>);
+
+/// Validate `order replace` arguments and build the request that is sent.
+fn replace_options(
+    order_id: &str,
+    quantity: u64,
+    price: Option<&str>,
+    delayed_until: Option<&str>,
+) -> Result<ReplaceRequest> {
     let qty_dec = Decimal::from(quantity);
 
-    let mut opts = ReplaceOrderOptions::new(order_id.clone(), qty_dec);
-    if let Some(ref p) = price {
+    let mut opts = ReplaceOrderOptions::new(order_id.to_string(), qty_dec);
+    if let Some(p) = price {
         let price_dec = Decimal::from_str(p).map_err(|_| anyhow::anyhow!("Invalid price: {p}"))?;
         opts = opts.price(price_dec);
     }
     // `clear` sends the order now; a time reschedules it.
     let mut new_delayed_local = None;
-    let new_delayed = match delayed_until.as_deref() {
+    let new_delayed = match delayed_until {
         Some(raw) if is_delayed_clear(raw) => {
             opts = opts.clear_delayed_until();
             Some(DELAYED_CLEAR.to_string())
@@ -1419,6 +1460,24 @@ pub async fn cmd_replace_order(
         }
         _ => None,
     };
+    Ok((opts, new_delayed, new_delayed_local))
+}
+
+pub async fn cmd_replace_order(
+    order_id: String,
+    qty: Option<u64>,
+    price: Option<String>,
+    delayed_until: Option<String>,
+    execute: Option<String>,
+    format: &OutputFormat,
+) -> Result<()> {
+    let quantity = qty.ok_or_else(|| anyhow::anyhow!("--qty is required"))?;
+    let (opts, new_delayed, new_delayed_local) = replace_options(
+        &order_id,
+        quantity,
+        price.as_deref(),
+        delayed_until.as_deref(),
+    )?;
 
     let mut scope = crate::utils::dry_run::Scope::replace(
         &order_id,
@@ -4356,9 +4415,72 @@ mod tests {
 mod delayed_until_tests {
     use super::{
         delayed_local, delayed_order_types, fmt_rfc3339, is_delayed_clear, is_delayed_none,
-        parse_delayed_until,
+        parse_delayed_until, replace_options, submit_options,
     };
-    use longbridge::trade::OrderType;
+    use longbridge::trade::{OrderSide, OrderType};
+
+    fn in_three_days() -> i64 {
+        (OffsetDateTime::now_utc() + time::Duration::days(3)).unix_timestamp()
+    }
+
+    fn buy(order_type: &str, delayed: Option<&str>) -> anyhow::Result<serde_json::Value> {
+        let (opts, _) = submit_options(
+            "700.HK",
+            OrderSide::Buy,
+            100,
+            Some("400"),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            order_type,
+            "day",
+            delayed,
+        )?;
+        Ok(serde_json::to_value(&opts).expect("the options must serialize"))
+    }
+
+    /// The time the preview shows is the one sent: a regression that dropped
+    /// it from the request would place the order at once.
+    #[test]
+    fn buy_sends_the_time_it_previews() {
+        let at = in_three_days();
+        let sent = buy("lo", Some(&at.to_string())).expect("a delayed LO must build");
+        assert_eq!(sent["delayed_until"], serde_json::json!(at));
+        for regular in [None, Some("0")] {
+            let sent = buy("lo", regular).expect("a regular LO must build");
+            assert!(sent.get("delayed_until").is_none(), "{regular:?}: {sent}");
+        }
+        let err =
+            buy("tslpamt", Some(&at.to_string())).expect_err("a trailing order cannot be delayed");
+        assert!(err.to_string().contains("time-condition"), "{err}");
+    }
+
+    #[test]
+    fn replace_sends_a_new_time_or_the_clear_marker() {
+        let at = in_three_days();
+        let (opts, utc, _) =
+            replace_options("1", 100, None, Some(&at.to_string())).expect("a new time must build");
+        let sent = serde_json::to_value(&opts).expect("the options must serialize");
+        assert_eq!(sent["delayed_until"], serde_json::json!(at));
+        assert!(utc.is_some_and(|u| u.ends_with('Z')));
+        for clear in ["clear", "1"] {
+            let (opts, shown, _) =
+                replace_options("1", 100, None, Some(clear)).expect("clear must build");
+            let sent = serde_json::to_value(&opts).expect("the options must serialize");
+            assert_eq!(sent["delayed_until"], serde_json::json!(1), "{clear}");
+            assert_eq!(shown.as_deref(), Some("clear"));
+        }
+        let (opts, shown, _) = replace_options("1", 100, None, Some("0")).expect("0 must build");
+        let sent = serde_json::to_value(&opts).expect("the options must serialize");
+        assert!(
+            sent.get("delayed_until").is_none() && shown.is_none(),
+            "{sent}"
+        );
+    }
 
     #[test]
     fn the_openapi_zero_and_one_keep_their_meaning() {
