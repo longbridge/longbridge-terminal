@@ -454,6 +454,12 @@ pub async fn cmd_order_detail(
                     detail.updated_at.map(fmt_rfc3339).unwrap_or_default(),
                 ],
                 vec!["Remark".to_string(), detail.msg.clone()],
+                vec![
+                    "Delayed Until".to_string(),
+                    detail
+                        .delayed_until
+                        .map_or_else(|| "-".to_string(), fmt_rfc3339),
+                ],
             ];
             print_table(headers, rows, &OutputFormat::Pretty);
 
@@ -500,7 +506,7 @@ fn ap_order_detail_json(detail: &longbridge::trade::OrderDetail) -> serde_json::
             })
         })
         .collect();
-    serde_json::json!({
+    let mut val = serde_json::json!({
         "order_id": detail.order_id,
         "stock_name": detail.stock_name,
         "symbol": detail.symbol,
@@ -519,7 +525,12 @@ fn ap_order_detail_json(detail: &longbridge::trade::OrderDetail) -> serde_json::
         "updated_at": detail.updated_at.map(fmt_rfc3339).unwrap_or_default(),
         "remark": detail.msg,
         "history": history,
-    })
+    });
+    // Only a time-condition order has one; a regular order's output is unchanged.
+    if let Some(at) = detail.delayed_until {
+        val["delayed_until"] = serde_json::Value::String(fmt_rfc3339(at));
+    }
+    val
 }
 
 /// One execution row for the today / history output.
@@ -1050,6 +1061,56 @@ fn print_order_summary(summary: Option<&serde_json::Value>, order_id: &str) {
     }
 }
 
+/// Order types a time-condition (`--delayed-until`) order can take: LO / MO /
+/// LIT / MIT in every market, plus ELO in Hong Kong.
+const DELAYED_ORDER_TYPES: &[OrderType] = &[
+    OrderType::LO,
+    OrderType::ELO,
+    OrderType::MO,
+    OrderType::LIT,
+    OrderType::MIT,
+];
+
+/// The `--delayed-until` value of `order replace` that turns a time-condition
+/// order back into a regular one.
+const DELAYED_CLEAR: &str = "clear";
+
+/// Parse `--delayed-until`: Unix seconds, or an RFC3339 datetime with an
+/// offset. The time must be in the future and at most 90 days ahead, the
+/// bounds the API enforces, so the preview fails where placing it would.
+pub fn parse_delayed_until(raw: &str) -> Result<OffsetDateTime> {
+    let raw = raw.trim();
+    let at = if !raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()) {
+        let secs: i64 = raw
+            .parse()
+            .map_err(|e| anyhow::anyhow!("Invalid --delayed-until '{raw}': {e}"))?;
+        OffsetDateTime::from_unix_timestamp(secs)
+            .map_err(|e| anyhow::anyhow!("Invalid --delayed-until '{raw}': {e}"))?
+    } else {
+        OffsetDateTime::parse(raw, &time::format_description::well_known::Rfc3339).map_err(
+            |_| {
+                anyhow::anyhow!(
+                    "Invalid --delayed-until '{raw}'. Use Unix seconds or an RFC3339 time \
+                     with an offset, e.g. 2026-12-16T09:30:00+08:00"
+                )
+            },
+        )?
+    };
+    let now = OffsetDateTime::now_utc();
+    if at <= now {
+        bail!("--delayed-until {} is not in the future", fmt_rfc3339(at));
+    }
+    if at > now + time::Duration::days(90) {
+        bail!(
+            "--delayed-until {} is more than 90 days ahead",
+            fmt_rfc3339(at)
+        );
+    }
+    // UTC, so one instant previews and confirms the same however it was
+    // written.
+    Ok(at.to_offset(time::UtcOffset::UTC))
+}
+
 pub async fn cmd_submit_order(
     symbol: String,
     quantity: u64,
@@ -1063,6 +1124,7 @@ pub async fn cmd_submit_order(
     remark: Option<String>,
     order_type: String,
     tif: String,
+    delayed_until: Option<String>,
     side: OrderSide,
     execute: Option<String>,
     format: &OutputFormat,
@@ -1070,6 +1132,20 @@ pub async fn cmd_submit_order(
     let ot = parse_order_type(&order_type)?;
     let tif_val = parse_tif(&tif)?;
     let qty = Decimal::from(quantity);
+    let delayed_at = match delayed_until.as_deref() {
+        Some(raw) => {
+            if !DELAYED_ORDER_TYPES.contains(&ot) {
+                bail!(
+                    "A {} order cannot be a time-condition order; --delayed-until supports \
+                     LO, ELO (HK only), MO, LIT and MIT",
+                    order_type.to_uppercase()
+                );
+            }
+            Some(parse_delayed_until(raw)?)
+        }
+        None => None,
+    };
+    let delayed_display = delayed_at.map(fmt_rfc3339);
 
     let mut opts = SubmitOrderOptions::new(symbol.clone(), ot, side, qty, tif_val);
     if let Some(ref p) = price {
@@ -1111,6 +1187,9 @@ pub async fn cmd_submit_order(
     if let Some(ref r) = remark {
         opts = opts.remark(r.clone());
     }
+    if let Some(at) = delayed_at {
+        opts = opts.delayed_until(at);
+    }
 
     // Confirm before submitting
     let mut price_display = match (price.as_deref(), trigger_price.as_deref()) {
@@ -1134,12 +1213,15 @@ pub async fn cmd_submit_order(
     if let Some(ref rth) = outside_rth {
         let _ = write!(price_display, " outside-rth: {rth}");
     }
-    let scope = crate::utils::dry_run::Scope::order(
+    let mut scope = crate::utils::dry_run::Scope::order(
         &format!("{side:?}"),
         &symbol,
         &quantity.to_string(),
         price.as_deref().unwrap_or(""),
     );
+    if let Some(ref at) = delayed_display {
+        scope = scope.and("delayed until", at);
+    }
 
     // Two-step by design: without --execute this previews and sends nothing.
     let Some(code) = execute else {
@@ -1167,6 +1249,7 @@ pub async fn cmd_submit_order(
                     "limit_offset": limit_offset,
                     "expire_date": expire_date,
                     "outside_rth": outside_rth,
+                    "delayed_until": delayed_display,
                     "remark": remark,
                     "last_price": last.map(|d| d.to_string()),
                     "estimated_amount": estimated.map(|d| d.to_string()),
@@ -1184,6 +1267,9 @@ pub async fn cmd_submit_order(
                 println!("  {:<18}{}", "Order type", order_type.to_uppercase());
                 println!("  {:<18}{price_display}", "Price");
                 println!("  {:<18}{}", "Time in force", tif.to_lowercase());
+                if let Some(ref at) = delayed_display {
+                    println!("  {:<18}{at} (held until then)", "Submit at");
+                }
                 if let Some(p) = last {
                     println!("  {:<18}{p}", "Last price");
                 }
@@ -1267,6 +1353,7 @@ pub async fn cmd_replace_order(
     order_id: String,
     qty: Option<u64>,
     price: Option<String>,
+    delayed_until: Option<String>,
     execute: Option<String>,
     format: &OutputFormat,
 ) -> Result<()> {
@@ -1278,12 +1365,28 @@ pub async fn cmd_replace_order(
         let price_dec = Decimal::from_str(p).map_err(|_| anyhow::anyhow!("Invalid price: {p}"))?;
         opts = opts.price(price_dec);
     }
+    // `clear` sends the order now; a time reschedules it.
+    let new_delayed = match delayed_until.as_deref() {
+        Some(raw) if raw.trim().eq_ignore_ascii_case(DELAYED_CLEAR) => {
+            opts = opts.clear_delayed_until();
+            Some(DELAYED_CLEAR.to_string())
+        }
+        Some(raw) => {
+            let at = parse_delayed_until(raw)?;
+            opts = opts.delayed_until(at);
+            Some(fmt_rfc3339(at))
+        }
+        None => None,
+    };
 
-    let scope = crate::utils::dry_run::Scope::replace(
+    let mut scope = crate::utils::dry_run::Scope::replace(
         &order_id,
         &quantity.to_string(),
         price.as_deref().unwrap_or(""),
     );
+    if let Some(ref d) = new_delayed {
+        scope = scope.and("delayed until", d);
+    }
     // Two-step by design: without --execute this previews and changes nothing.
     let Some(code) = execute else {
         let summary = preview_order_summary(&order_id).await?;
@@ -1298,6 +1401,7 @@ pub async fn cmd_replace_order(
                     "current": summary,
                     "new_quantity": quantity,
                     "new_price": price,
+                    "new_delayed_until": new_delayed,
                     "confirmation_code": confirmation,
                     "message": crate::utils::dry_run::message(&confirmation, "apply this change"),
                 });
@@ -1314,6 +1418,14 @@ pub async fn cmd_replace_order(
                     "New price",
                     price.as_deref().unwrap_or("(unchanged)")
                 );
+                if let Some(ref d) = new_delayed {
+                    let shown = if d == DELAYED_CLEAR {
+                        "(cleared: submit now)"
+                    } else {
+                        d.as_str()
+                    };
+                    println!("  {:<18}{shown}", "New submit at");
+                }
                 crate::utils::dry_run::print_notice(&confirmation, "apply this change");
             }
         }
@@ -4195,5 +4307,58 @@ mod tests {
             keys, execs,
             "order executions JSON keys equal the schema fields"
         );
+    }
+}
+
+#[cfg(test)]
+mod delayed_until_tests {
+    use super::{fmt_rfc3339, parse_delayed_until};
+    use time::OffsetDateTime;
+
+    fn ahead(days: i64) -> OffsetDateTime {
+        OffsetDateTime::now_utc() + time::Duration::days(days)
+    }
+
+    #[test]
+    fn unix_seconds_and_rfc3339_name_the_same_time() {
+        let at = ahead(3)
+            .replace_nanosecond(0)
+            .expect("zero nanoseconds is valid");
+        let from_secs = parse_delayed_until(&at.unix_timestamp().to_string())
+            .expect("Unix seconds three days ahead must parse");
+        let hk = at
+            .to_offset(time::macros::offset!(+8))
+            .format(&time::format_description::well_known::Rfc3339)
+            .expect("an RFC3339 time must format");
+        let from_rfc = parse_delayed_until(&hk).expect("an RFC3339 time must parse");
+        assert_eq!(from_secs, from_rfc, "both spellings must be one instant");
+        assert_eq!(fmt_rfc3339(from_secs), fmt_rfc3339(from_rfc));
+    }
+
+    #[test]
+    fn past_far_and_malformed_times_are_refused() {
+        let err = parse_delayed_until(&ahead(-1).unix_timestamp().to_string())
+            .expect_err("a past time must be refused");
+        assert!(err.to_string().contains("not in the future"), "{err}");
+        let err = parse_delayed_until(&ahead(91).unix_timestamp().to_string())
+            .expect_err("91 days ahead must be refused");
+        assert!(err.to_string().contains("90 days"), "{err}");
+        for raw in ["tomorrow", "2026-12-16", "2026-12-16T09:30:00", ""] {
+            let err = parse_delayed_until(raw).expect_err("a value without an instant must fail");
+            assert!(err.to_string().contains("--delayed-until"), "{raw}: {err}");
+        }
+    }
+
+    #[test]
+    fn the_scope_covers_the_submit_time() {
+        use crate::utils::dry_run::Scope;
+        let now = Scope::order("Buy", "700.HK", "100", "400");
+        let later = now.clone().and("delayed until", "2026-12-16T01:30:00Z");
+        let other = now.clone().and("delayed until", "2026-12-17T01:30:00Z");
+        assert_ne!(
+            now, later,
+            "an order sent now must not share a scope with a held one"
+        );
+        assert_ne!(later, other, "two submit times must not share a scope");
     }
 }

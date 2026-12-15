@@ -120,6 +120,14 @@ impl Scope {
         ))
     }
 
+    /// Fold one more field into the scope, for a value that changes what the
+    /// order does: a code previewed for an order sent now must not place one
+    /// held until later, or the reverse.
+    #[must_use]
+    pub fn and(self, label: &str, value: &str) -> Self {
+        Self(format!("{} {label} {}", self.0, canonical(value)))
+    }
+
     /// The three-digit code this scope is confirmed by.
     pub fn code(&self) -> String {
         let mut hasher = Sha256::new();
