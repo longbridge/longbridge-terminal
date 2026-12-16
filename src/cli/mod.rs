@@ -3843,6 +3843,7 @@ pub enum OrderCmd {
     /// Example: longbridge order buy NVDA.US 10 --order-type MIT --trigger-price 177.89 --tif Day
     /// Example: longbridge order buy TSLA.US 10 --order-type TSLPPCT --trailing-percent 3 --limit-offset 1 --tif gtc
     /// Example: longbridge order buy AAPL.US 10 --price 180 --tif gtd --expire-date 2025-12-31
+    /// Example: longbridge order buy 700.HK 100 --price 400 --delayed-until 2026-12-16T09:30:00+08:00
     /// Example: longbridge order buy TSLA.US 100 --price 250.00 --execute 473  (places it for real)
     Buy {
         /// Symbol in <CODE>.<MARKET> format
@@ -3882,6 +3883,12 @@ pub enum OrderCmd {
         /// (case-insensitive)
         #[arg(long, default_value = "day")]
         tif: String,
+        /// Time-condition order: hold it and submit it at this time (up to 90
+        /// days ahead). Unix seconds or RFC3339 with an offset, e.g.
+        /// 2026-12-16T09:30:00+08:00. Order types: LO, ELO (HK), MO, LIT, MIT;
+        /// other markets than HK/US/SG take LO, MO. `0` means a regular order
+        #[arg(long, value_name = "TIME")]
+        delayed_until: Option<String>,
         /// Confirmation code from the preview. WITHOUT THIS NOTHING IS SENT.
         ///
         /// By default this command is a DRY RUN: it validates every argument,
@@ -3921,6 +3928,7 @@ pub enum OrderCmd {
     /// Example: longbridge order sell NVDA.US 10 --order-type MIT --trigger-price 177.89 --tif Day
     /// Example: longbridge order sell TSLA.US 130 --order-type TSLPPCT --trailing-percent 3 --limit-offset 1 --tif gtc
     /// Example: longbridge order sell AAPL.US 10 --price 180 --tif gtd --expire-date 2025-12-31
+    /// Example: longbridge order sell 700.HK 100 --price 400 --delayed-until 2026-12-16T09:30:00+08:00
     /// Example: longbridge order sell TSLA.US 100 --price 260.00 --execute 473  (places it for real)
     Sell {
         /// Symbol in <CODE>.<MARKET> format
@@ -3960,6 +3968,12 @@ pub enum OrderCmd {
         /// (case-insensitive)
         #[arg(long, default_value = "day")]
         tif: String,
+        /// Time-condition order: hold it and submit it at this time (up to 90
+        /// days ahead). Unix seconds or RFC3339 with an offset, e.g.
+        /// 2026-12-16T09:30:00+08:00. Order types: LO, ELO (HK), MO, LIT, MIT;
+        /// other markets than HK/US/SG take LO, MO. `0` means a regular order
+        #[arg(long, value_name = "TIME")]
+        delayed_until: Option<String>,
         /// Confirmation code from the preview. WITHOUT THIS NOTHING IS SENT.
         ///
         /// By default this command is a DRY RUN: it validates every argument,
@@ -4008,6 +4022,7 @@ pub enum OrderCmd {
     /// a before/after preview; the live order is left untouched.
     /// --qty is required. --price is optional (omit to keep current price).
     /// Example: longbridge order replace 701276261045858304 --qty 200 --price 255.00
+    /// Example: longbridge order replace 701276261045858304 --qty 200 --price 255.00 --delayed-until clear
     /// Example: longbridge order replace 701276261045858304 --qty 200 --execute 473
     Replace {
         /// Order ID to modify
@@ -4018,6 +4033,16 @@ pub enum OrderCmd {
         /// New limit price as a decimal string, e.g. 255.00 (optional)
         #[arg(long)]
         price: Option<String>,
+        /// New trigger price (LIT / MIT orders)
+        #[arg(long)]
+        trigger_price: Option<String>,
+        /// New submit time of a time-condition order (Unix seconds or RFC3339
+        /// with an offset, up to 90 days ahead), or `clear` (or `1`) to submit
+        /// it now; `0` keeps the current time. Also pass the order's price
+        /// flags (--price for a limit order, --trigger-price for MIT, both for
+        /// LIT); pass the current values to change only the time
+        #[arg(long, value_name = "TIME|clear")]
+        delayed_until: Option<String>,
         /// Confirmation code from the preview. WITHOUT THIS NOTHING IS SENT.
         ///
         /// By default this command is a DRY RUN: it validates every argument,
@@ -4845,6 +4870,7 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
                 remark,
                 order_type,
                 tif,
+                delayed_until,
                 execute,
             }) => {
                 trade::cmd_submit_order(
@@ -4860,6 +4886,7 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
                     remark,
                     order_type,
                     tif,
+                    delayed_until,
                     longbridge::trade::OrderSide::Buy,
                     execute,
                     format,
@@ -4879,6 +4906,7 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
                 remark,
                 order_type,
                 tif,
+                delayed_until,
                 execute,
             }) => {
                 trade::cmd_submit_order(
@@ -4894,6 +4922,7 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
                     remark,
                     order_type,
                     tif,
+                    delayed_until,
                     longbridge::trade::OrderSide::Sell,
                     execute,
                     format,
@@ -4907,8 +4936,21 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
                 order_id,
                 qty,
                 price,
+                trigger_price,
+                delayed_until,
                 execute,
-            }) => trade::cmd_replace_order(order_id, qty, price, execute, format).await,
+            }) => {
+                trade::cmd_replace_order(
+                    order_id,
+                    qty,
+                    price,
+                    trigger_price,
+                    delayed_until,
+                    execute,
+                    format,
+                )
+                .await
+            }
             None => trade::cmd_orders(history, start, end, symbol, action, page, limit, format, verbose).await,
         },
         Commands::Assets { currency } => trade::cmd_assets(currency, format).await,
@@ -6364,6 +6406,47 @@ mod tests {
                 cmd: Some(OrderCmd::Cancel { order_id, .. }),
                 ..
             }) if order_id == "order-456"
+        ));
+    }
+
+    #[test]
+    fn test_order_delayed_until_flags() {
+        let cli = parse(&[
+            "longbridge",
+            "order",
+            "buy",
+            "700.HK",
+            "100",
+            "--price",
+            "400",
+            "--delayed-until",
+            "2026-12-16T09:30:00+08:00",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Order {
+                cmd: Some(OrderCmd::Buy { delayed_until: Some(ref d), .. }),
+                ..
+            }) if d == "2026-12-16T09:30:00+08:00"
+        ));
+        let cli = parse(&[
+            "longbridge",
+            "order",
+            "replace",
+            "order-789",
+            "--qty",
+            "100",
+            "--delayed-until",
+            "clear",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Order {
+                cmd: Some(OrderCmd::Replace { delayed_until: Some(ref d), .. }),
+                ..
+            }) if d == "clear"
         ));
     }
 
