@@ -654,13 +654,54 @@ fn print_fields(value: &Value) {
     print_table(&["field", "value"], rows, &OutputFormat::Pretty);
 }
 
+/// Upstream's own code for "this account has no record with that id": the
+/// deposit detail fails such an id with 203501 ("internal server error"), the
+/// withdrawal detail with 2031000 ("系统繁忙"); neither is an outage.
+const DEPOSIT_NOT_FOUND_CODE: i32 = 203_501;
+const WITHDRAWAL_NOT_FOUND_CODE: i32 = 2_031_000;
+
+/// A detail call: an id the account has no record of (the SDK's empty-record
+/// code or upstream's own not-found code) gets an error that says so and
+/// points at the list, instead of upstream's misleading server-error text.
+async fn detail_call<T, Fut>(
+    command: &str,
+    path: &str,
+    list: &str,
+    id: &str,
+    upstream_not_found: i32,
+    verbose: bool,
+    call: Fut,
+) -> Result<T>
+where
+    Fut: Future<Output = longbridge::Result<T>>,
+{
+    if verbose {
+        eprintln!("* GET {path}");
+    }
+    match call.await {
+        Err(longbridge::Error::HttpClient(HttpClientError::OpenApi { code, .. }))
+            if code == longbridge::httpclient::RECORD_NOT_FOUND_CODE
+                || code == upstream_not_found =>
+        {
+            anyhow::bail!(
+                "no record with id {id} on this account (upstream code {code}); use an id from \
+                 `longbridge {list}`. If the id did come from that list, retry later."
+            )
+        }
+        other => other.map_err(|err| ap_only_error(command, anyhow::Error::from(err))),
+    }
+}
+
 /// Show one deposit record's details.
 pub async fn cmd_deposit_detail(id: &str, format: &OutputFormat, verbose: bool) -> Result<()> {
     let id = check_record_id(id, "deposits")?;
     let ctx = crate::openapi::statement();
-    let detail = ap_call(
+    let detail = detail_call(
         "deposit-detail",
         "/v1/account/deposits/{id}",
+        "deposits",
+        id,
+        DEPOSIT_NOT_FOUND_CODE,
         verbose,
         ctx.deposit_detail(id),
     )
@@ -683,9 +724,12 @@ pub async fn cmd_deposit_detail(id: &str, format: &OutputFormat, verbose: bool) 
 pub async fn cmd_withdrawal_detail(id: &str, format: &OutputFormat, verbose: bool) -> Result<()> {
     let id = check_record_id(id, "withdrawals")?;
     let ctx = crate::openapi::statement();
-    let detail = ap_call(
+    let detail = detail_call(
         "withdrawal-detail",
         "/v1/account/withdrawals/{id}",
+        "withdrawals",
+        id,
+        WITHDRAWAL_NOT_FOUND_CODE,
         verbose,
         ctx.withdrawal_detail(id),
     )
@@ -703,11 +747,18 @@ pub async fn cmd_withdrawal_detail(id: &str, format: &OutputFormat, verbose: boo
                         let when = if step["reached"] == true {
                             time_cell(&step["time"])
                         } else {
-                            let estimate = time_cell(&step["estimate_time"]);
-                            if estimate.is_empty() || estimate == "-" {
-                                cell(&step["estimate_desc"])
+                            let parts: Vec<String> = [
+                                step.get("estimate_time")
+                                    .map(|t| format!("expected {}", time_cell(t))),
+                                step.get("estimate_desc").map(cell),
+                            ]
+                            .into_iter()
+                            .flatten()
+                            .collect();
+                            if parts.is_empty() {
+                                "-".to_string()
                             } else {
-                                format!("expected {estimate}")
+                                parts.join(", ")
                             }
                         };
                         vec![cell(&step["title"]), cell(&step["desc"]), when]

@@ -688,7 +688,8 @@ pub(crate) fn shape_deposits(resp: &DepositsResponse) -> Value {
 /// the list (`deposits` items[].id, `withdrawals` list[].id).
 pub(crate) fn check_record_id<'a>(id: &'a str, list: &str) -> Result<&'a str> {
     let trimmed = id.trim();
-    if trimmed.is_empty() || !trimmed.chars().all(|c| c.is_ascii_digit()) {
+    // At most 19 digits: upstream reads the id as an int64.
+    if trimmed.is_empty() || trimmed.len() > 19 || !trimmed.chars().all(|c| c.is_ascii_digit()) {
         bail!("invalid id '{id}': expected the numeric id from `longbridge {list}`");
     }
     Ok(trimmed)
@@ -897,7 +898,13 @@ mod tests {
             check_record_id(" 2275166 ", "deposits").expect("digits"),
             "2275166"
         );
-        for bad in ["", "../withdrawals", "700.HK", "12 34"] {
+        for bad in [
+            "",
+            "../withdrawals",
+            "700.HK",
+            "12 34",
+            "12345678901234567890",
+        ] {
             assert!(check_record_id(bad, "deposits").is_err(), "{bad} rejected");
         }
     }
