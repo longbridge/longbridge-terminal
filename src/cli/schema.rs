@@ -414,9 +414,8 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<ResponseSchema> {
         "sharelist" => sharelist::schema_for_path(path),
         "quant" => run_script::schema_for_path(path),
         "screener" => screener::schema_for_path(path),
-        "bank-cards" | "edda" | "stock-transfer" | "withdrawals" | "deposits" => {
-            atm::schema_for_path(path)
-        }
+        "bank-cards" | "edda" | "stock-transfer" | "withdrawals" | "deposits"
+        | "deposit-detail" | "withdrawal-detail" => atm::schema_for_path(path),
         "reward" | "coupon" => reward::schema_for_path(path),
         "ipo" => ipo::schema_for_path(path),
         "agent" => agent::schema_for_path(path),
@@ -633,7 +632,7 @@ mod tests {
             let paths = real_leaf_paths(&root);
             assert_eq!(
                 paths.len(),
-                199,
+                201,
                 "real command count changed; review schema coverage"
             );
 

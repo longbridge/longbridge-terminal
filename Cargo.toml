@@ -140,3 +140,15 @@ needless_pass_by_value = "allow"
 pedantic = { level = "deny", priority = -1 }
 too_many_arguments = "allow"
 too_many_lines = "allow"
+
+# TEMPORARY: build against longbridge/openapi#650 (deposit / withdrawal detail
+# APIs) until it is released. Remove this block and bump `longbridge` before
+# merging.
+[patch.crates-io]
+longbridge = { git = "https://github.com/longbridge/openapi.git", branch = "feat/asset-deposit-withdrawal-detail" }
+longbridge-proto = { git = "https://github.com/longbridge/openapi.git", branch = "feat/asset-deposit-withdrawal-detail" }
+longbridge-httpcli = { git = "https://github.com/longbridge/openapi.git", branch = "feat/asset-deposit-withdrawal-detail" }
+longbridge-wscli = { git = "https://github.com/longbridge/openapi.git", branch = "feat/asset-deposit-withdrawal-detail" }
+longbridge-geo = { git = "https://github.com/longbridge/openapi.git", branch = "feat/asset-deposit-withdrawal-detail" }
+longbridge-candlesticks = { git = "https://github.com/longbridge/openapi.git", branch = "feat/asset-deposit-withdrawal-detail" }
+longbridge-oauth = { git = "https://github.com/longbridge/openapi.git", branch = "feat/asset-deposit-withdrawal-detail" }
