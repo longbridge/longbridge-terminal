@@ -661,9 +661,11 @@ fn print_fields(value: &Value) {
 const DEPOSIT_LOOKUP_FAILED_CODE: i32 = 203_501;
 const WITHDRAWAL_LOOKUP_FAILED_CODE: i32 = 2_031_000;
 
-/// A detail call. The SDK's empty-record code means the account has no such
-/// record; upstream's lookup-failed code is either that or an outage, and the
-/// error says so instead of upstream's misleading server-error text.
+/// A detail call. Upstream's lookup-failed code is an unknown id or an
+/// outage, and the SDK's empty-record code has never come from the real
+/// routes (it could also be a payload the SDK does not understand), so both
+/// get one error that says the id is wrong or the service unavailable,
+/// instead of upstream's misleading server-error text.
 async fn detail_call<T, Fut>(
     command: &str,
     path: &str,
@@ -681,14 +683,7 @@ where
     }
     match call.await {
         Err(longbridge::Error::HttpClient(HttpClientError::OpenApi { code, .. }))
-            if code == longbridge::httpclient::RECORD_NOT_FOUND_CODE =>
-        {
-            anyhow::bail!(
-                "no record with id {id} on this account; use an id from `longbridge {list}`"
-            )
-        }
-        Err(longbridge::Error::HttpClient(HttpClientError::OpenApi { code, .. }))
-            if code == lookup_failed =>
+            if code == lookup_failed || code == longbridge::httpclient::RECORD_NOT_FOUND_CODE =>
         {
             anyhow::bail!(
                 "could not look up id {id} (upstream code {code}): it is not an id from \
@@ -1004,8 +999,8 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
                     "progress",
                     "object[]",
                     "Progress steps in order: {title, desc, reached (the withdrawal got to this \
-                     step; not that it finished), state, time, estimate_time, estimate_desc (for \
-                     a step not reached yet), sub_steps[]{title, time}}",
+                     step; not that it finished), time, estimate_time, estimate_desc (for a step \
+                     not reached yet, when upstream has an estimate), sub_steps[]{title, time}}",
                 ),
             ],
         ),
@@ -1046,6 +1041,58 @@ mod tests {
                 .starts_with("`longbridge coupon list` is not available"),
             "an SDK-wrapped restriction is recognised too"
         );
+    }
+
+    /// A failed SDK call with OpenAPI `code`; the SDK's error type is large.
+    #[allow(clippy::result_large_err)]
+    fn openapi_error(code: i32) -> longbridge::Result<()> {
+        Err(longbridge::Error::HttpClient(HttpClientError::OpenApi {
+            code,
+            message: "internal server error".to_string(),
+            trace_id: String::new(),
+        }))
+    }
+
+    /// Upstream's lookup-failed code and the SDK's empty-record code both say
+    /// the id is wrong *or* the service is unavailable; another code keeps
+    /// the SDK's error.
+    #[tokio::test]
+    async fn a_failed_detail_lookup_is_not_reported_as_missing() {
+        for code in [
+            DEPOSIT_LOOKUP_FAILED_CODE,
+            longbridge::httpclient::RECORD_NOT_FOUND_CODE,
+        ] {
+            let err = detail_call(
+                "deposit-detail",
+                "/v1/account/deposits/42",
+                "deposits",
+                "42",
+                DEPOSIT_LOOKUP_FAILED_CODE,
+                false,
+                std::future::ready(openapi_error(code)),
+            )
+            .await
+            .expect_err("lookup failed")
+            .to_string();
+            assert!(
+                err.starts_with("could not look up id 42")
+                    && err.contains("temporarily unavailable"),
+                "{code}: {err}"
+            );
+        }
+        let other = detail_call(
+            "deposit-detail",
+            "/v1/account/deposits/42",
+            "deposits",
+            "42",
+            DEPOSIT_LOOKUP_FAILED_CODE,
+            false,
+            std::future::ready(openapi_error(WITHDRAWAL_LOOKUP_FAILED_CODE)),
+        )
+        .await
+        .expect_err("still an error")
+        .to_string();
+        assert!(!other.contains("could not look up"), "{other}");
     }
 
     #[test]

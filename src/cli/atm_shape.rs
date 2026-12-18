@@ -695,8 +695,9 @@ pub(crate) fn check_record_id<'a>(id: &'a str, list: &str) -> Result<&'a str> {
     Ok(trimmed)
 }
 
-/// `deposit-detail` output, with the same fields as the MCP server's
-/// `deposit_detail`. `remark` (the reviewer's note) is the SDK's, which
+/// `deposit-detail` output: the MCP server's `deposit_detail` fields, except
+/// `status`, with `state_label` named as in the `deposits` list (the two are
+/// kept in sync by hand). `remark` (the reviewer's note) is the SDK's, which
 /// already follows the app: present only when upstream marks it
 /// customer-visible and the deposit was not credited. Bank accounts are masked
 /// to their last 4 digits.
@@ -749,7 +750,6 @@ fn shape_progress_step(step: &WithdrawalProgressStep) -> Value {
         "title": step.title,
         "desc": step.desc,
         "reached": step.time.is_some(),
-        "state": step.state,
         "time": hk_time(step.time),
         "estimate_time": hk_time(step.estimate_time),
         "estimate_desc": step.estimate_desc,
