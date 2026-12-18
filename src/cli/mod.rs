@@ -1858,9 +1858,9 @@ pub enum Commands {
     ///
     /// Returns {id, created_at, currency, amount, fee, mmf_fee, state, state_label,
     /// state_description, admin_remark, statement_remark (both shown to the customer in the
-    /// app), bank_name, bank_account (last 4 digits), bank_account_name, swift_code,
-    /// payee_address, progress[]{title, desc, state, time, estimate_time, estimate_desc,
-    /// sub_steps}}. Times are Hong Kong time (+08:00).
+    /// app), bank_name, bank_account (last 4 digits), swift_code, progress[]{title, desc, done,
+    /// time, estimate_time, estimate_desc, sub_steps}}; a step with done=false has not happened,
+    /// so read its estimate. Times are Hong Kong time (+08:00).
     ///
     /// Not available for accounts in the US data center (there is no US equivalent).
     ///

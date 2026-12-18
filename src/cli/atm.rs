@@ -656,7 +656,7 @@ fn print_fields(value: &Value) {
 
 /// Show one deposit record's details.
 pub async fn cmd_deposit_detail(id: &str, format: &OutputFormat, verbose: bool) -> Result<()> {
-    check_record_id(id, "deposits")?;
+    let id = check_record_id(id, "deposits")?;
     let ctx = crate::openapi::statement();
     let detail = ap_call(
         "deposit-detail",
@@ -681,7 +681,7 @@ pub async fn cmd_deposit_detail(id: &str, format: &OutputFormat, verbose: bool) 
 
 /// Show one withdrawal record's details, with its progress steps.
 pub async fn cmd_withdrawal_detail(id: &str, format: &OutputFormat, verbose: bool) -> Result<()> {
-    check_record_id(id, "withdrawals")?;
+    let id = check_record_id(id, "withdrawals")?;
     let ctx = crate::openapi::statement();
     let detail = ap_call(
         "withdrawal-detail",
@@ -695,16 +695,12 @@ pub async fn cmd_withdrawal_detail(id: &str, format: &OutputFormat, verbose: boo
         OutputFormat::Json => print_shaped_json(&value),
         OutputFormat::Pretty => {
             print_fields(&value);
-            if let Some(address) = value["payee_address"].as_object() {
-                let parts: Vec<String> = address.values().map(cell).collect();
-                println!("\nPayee address: {}", parts.join(", "));
-            }
             if let Some(steps) = value["progress"].as_array() {
                 println!("\nProgress:");
                 let rows = steps
                     .iter()
                     .map(|step| {
-                        let when = if step.get("time").is_some() {
+                        let when = if step["done"] == true {
                             time_cell(&step["time"])
                         } else {
                             let estimate = time_cell(&step["estimate_time"]);
@@ -850,17 +846,23 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
             RootKind::Object,
             vec![
                 field("id", "string", "Deposit id"),
+                field("order_id", "string", "Order id"),
+                field("reference_no", "string", "Reference number"),
                 field("created_at", "string", "Applied time (+08:00)"),
+                field("updated_at", "string", "Last update time (+08:00)"),
                 field("credited_at", "string", "Credited time (+08:00), once credited"),
                 field("currency", "string", "Currency"),
                 field("amount", "string", "Amount notified/applied"),
                 field("receivable_amount", "string", "Amount received; 0 = not received yet"),
                 field("fee", "string", "Fee"),
+                field("state", "string", "Status text"),
+                field("state_code", "number", "Raw state code"),
                 field(
                     "state_label",
                     "string",
                     "processing/credited/failed/cancelled/invalidated/rejected",
                 ),
+                field("sub_state_code", "number", "Sub-state code"),
                 field(
                     "remark",
                     "string",
@@ -868,12 +870,17 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
                      and the deposit was not credited, as in the app",
                 ),
                 field("bank_operation_type_name", "string", "Deposit method"),
+                field("can_cancel", "boolean", "Whether it can still be cancelled"),
                 field("receiving_bank_name", "string", "Receiving (Longbridge) bank"),
                 field("receiving_bank_account", "string", "Receiving account, last 4 digits"),
+                field("receiving_account_name", "string", "Receiving (Longbridge) account name"),
+                field("fps_account", "string", "FPS account to pay to"),
                 field("paying_bank_name", "string", "Paying bank"),
                 field("paying_bank_account", "string", "Paying account, last 4 digits"),
+                field("paying_bank_swift_code", "string", "Paying bank SWIFT code"),
                 field("voucher_count", "number", "Receipts uploaded"),
                 field("modify_fields", "string[]", "Fields the customer is asked to correct"),
+                field("modify_template", "string", "Message of the correction request"),
             ],
         ),
         "withdrawal-detail" => schema(
@@ -881,10 +888,14 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
             RootKind::Object,
             vec![
                 field("id", "string", "Withdrawal id"),
+                field("order_id", "string", "Order id"),
                 field("created_at", "string", "Applied time (+08:00)"),
+                field("updated_at", "string", "Last update time (+08:00)"),
                 field("currency", "string", "Currency"),
                 field("amount", "string", "Amount applied"),
                 field("fee", "string", "Fee"),
+                field("mmf_fee", "string", "Money-market fund fee"),
+                field("state", "number", "Raw state code"),
                 field("state_label", "string", "State name"),
                 field(
                     "state_description",
@@ -901,19 +912,27 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
                     "string",
                     "Statement note, shown in the app",
                 ),
-                field("bank_name", "string", "Payee bank"),
-                field("bank_account", "string", "Payee account, last 4 digits"),
-                field("swift_code", "string", "Payee bank SWIFT code"),
+                field("payment_method", "string", "Payment method"),
+                field("bank_name", "string", "Receiving bank"),
+                field("bank_name_en", "string", "Receiving bank, English name"),
+                field("bank_account", "string", "Receiving account, last 4 digits"),
+                field("swift_code", "string", "Receiving bank SWIFT code"),
                 field(
-                    "payee_address",
-                    "object",
-                    "{address, building, street, city, state, country, postcode}",
+                    "can_edit_card",
+                    "boolean",
+                    "Whether the receiving card can still be changed",
+                ),
+                field(
+                    "can_edit_address",
+                    "boolean",
+                    "Whether the payee address can still be changed",
                 ),
                 field(
                     "progress",
                     "object[]",
-                    "Progress steps in order: {title, desc, state, time, estimate_time, \
-                     estimate_desc, sub_steps[]{title, time}}",
+                    "Progress steps in order: {title, desc, done (the step has happened), state, \
+                     time, estimate_time, estimate_desc (for a step not done yet), \
+                     sub_steps[]{title, time}}",
                 ),
             ],
         ),
