@@ -19,9 +19,10 @@ use serde_json::Value;
 
 use super::api::retry_rate_limited;
 use super::atm_shape::{
-    bank_cards_output, check_bank_card_id, check_deposit_states, clamp_deposit_page_size,
-    clamp_page_size, date_range, edda_output, page_number, shape_deposits, shape_edda_status,
-    shape_transfers_in, shape_transfers_out, shape_withdrawals, split_list, transfer_in_state,
+    bank_cards_output, check_bank_card_id, check_deposit_states, check_record_id,
+    clamp_deposit_page_size, clamp_page_size, date_range, edda_output, page_number,
+    shape_deposit_detail, shape_deposits, shape_edda_status, shape_transfers_in,
+    shape_transfers_out, shape_withdrawal_detail, shape_withdrawals, split_list, transfer_in_state,
     transfer_out_state,
 };
 use super::output::print_table;
@@ -633,6 +634,100 @@ pub async fn cmd_deposits(
     Ok(())
 }
 
+/// Print the scalar fields of a detail object as a two-column table, in the
+/// object's own order; arrays and objects are printed by the caller.
+fn print_fields(value: &Value) {
+    let rows: Vec<Vec<String>> = value
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, v)| !v.is_array() && !v.is_object())
+        .map(|(k, v)| {
+            let shown = if k.ends_with("_at") {
+                time_cell(v)
+            } else {
+                cell(v)
+            };
+            vec![k.clone(), shown]
+        })
+        .collect();
+    print_table(&["field", "value"], rows, &OutputFormat::Pretty);
+}
+
+/// Show one deposit record's details.
+pub async fn cmd_deposit_detail(id: &str, format: &OutputFormat, verbose: bool) -> Result<()> {
+    check_record_id(id, "deposits")?;
+    let ctx = crate::openapi::statement();
+    let detail = ap_call(
+        "deposit-detail",
+        "/v1/account/deposits/{id}",
+        verbose,
+        ctx.deposit_detail(id),
+    )
+    .await?;
+    let value = shape_deposit_detail(&detail);
+    match format {
+        OutputFormat::Json => print_shaped_json(&value),
+        OutputFormat::Pretty => {
+            print_fields(&value);
+            if let Some(fields) = value["modify_fields"].as_array() {
+                let names: Vec<String> = fields.iter().map(cell).collect();
+                println!("\nFields to correct: {}", names.join(", "));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Show one withdrawal record's details, with its progress steps.
+pub async fn cmd_withdrawal_detail(id: &str, format: &OutputFormat, verbose: bool) -> Result<()> {
+    check_record_id(id, "withdrawals")?;
+    let ctx = crate::openapi::statement();
+    let detail = ap_call(
+        "withdrawal-detail",
+        "/v1/account/withdrawals/{id}",
+        verbose,
+        ctx.withdrawal_detail(id),
+    )
+    .await?;
+    let value = shape_withdrawal_detail(&detail);
+    match format {
+        OutputFormat::Json => print_shaped_json(&value),
+        OutputFormat::Pretty => {
+            print_fields(&value);
+            if let Some(address) = value["payee_address"].as_object() {
+                let parts: Vec<String> = address.values().map(cell).collect();
+                println!("\nPayee address: {}", parts.join(", "));
+            }
+            if let Some(steps) = value["progress"].as_array() {
+                println!("\nProgress:");
+                let rows = steps
+                    .iter()
+                    .map(|step| {
+                        let when = if step.get("time").is_some() {
+                            time_cell(&step["time"])
+                        } else {
+                            let estimate = time_cell(&step["estimate_time"]);
+                            if estimate.is_empty() || estimate == "-" {
+                                cell(&step["estimate_desc"])
+                            } else {
+                                format!("expected {estimate}")
+                            }
+                        };
+                        vec![cell(&step["title"]), cell(&step["desc"]), when]
+                    })
+                    .collect();
+                print_table(
+                    &["step", "description", "time"],
+                    rows,
+                    &OutputFormat::Pretty,
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::ResponseSchema> {
     use super::schema::{field, schema, RootKind};
 
@@ -747,6 +842,78 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
                     "has_more",
                     "boolean",
                     "A full page came back; request the next page (there is no reliable total)",
+                ),
+            ],
+        ),
+        "deposit-detail" => schema(
+            "One deposit record's details",
+            RootKind::Object,
+            vec![
+                field("id", "string", "Deposit id"),
+                field("created_at", "string", "Applied time (+08:00)"),
+                field("credited_at", "string", "Credited time (+08:00), once credited"),
+                field("currency", "string", "Currency"),
+                field("amount", "string", "Amount notified/applied"),
+                field("receivable_amount", "string", "Amount received; 0 = not received yet"),
+                field("fee", "string", "Fee"),
+                field(
+                    "state_label",
+                    "string",
+                    "processing/credited/failed/cancelled/invalidated/rejected",
+                ),
+                field(
+                    "remark",
+                    "string",
+                    "Reviewer's note (e.g. why it was rejected); only when the customer may see it \
+                     and the deposit was not credited, as in the app",
+                ),
+                field("bank_operation_type_name", "string", "Deposit method"),
+                field("receiving_bank_name", "string", "Receiving (Longbridge) bank"),
+                field("receiving_bank_account", "string", "Receiving account, last 4 digits"),
+                field("paying_bank_name", "string", "Paying bank"),
+                field("paying_bank_account", "string", "Paying account, last 4 digits"),
+                field("voucher_count", "number", "Receipts uploaded"),
+                field("modify_fields", "string[]", "Fields the customer is asked to correct"),
+            ],
+        ),
+        "withdrawal-detail" => schema(
+            "One withdrawal record's details",
+            RootKind::Object,
+            vec![
+                field("id", "string", "Withdrawal id"),
+                field("created_at", "string", "Applied time (+08:00)"),
+                field("currency", "string", "Currency"),
+                field("amount", "string", "Amount applied"),
+                field("fee", "string", "Fee"),
+                field("state_label", "string", "State name"),
+                field(
+                    "state_description",
+                    "string",
+                    "Status text as the app shows it",
+                ),
+                field(
+                    "admin_remark",
+                    "string",
+                    "Longbridge's note, shown to the customer in the app",
+                ),
+                field(
+                    "statement_remark",
+                    "string",
+                    "Statement note, shown in the app",
+                ),
+                field("bank_name", "string", "Payee bank"),
+                field("bank_account", "string", "Payee account, last 4 digits"),
+                field("swift_code", "string", "Payee bank SWIFT code"),
+                field(
+                    "payee_address",
+                    "object",
+                    "{address, building, street, city, state, country, postcode}",
+                ),
+                field(
+                    "progress",
+                    "object[]",
+                    "Progress steps in order: {title, desc, state, time, estimate_time, \
+                     estimate_desc, sub_steps[]{title, time}}",
                 ),
             ],
         ),
