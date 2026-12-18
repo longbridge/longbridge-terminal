@@ -1838,10 +1838,11 @@ pub enum Commands {
     ///
     /// Returns {id, created_at, credited_at, currency, amount, receivable_amount, fee, state,
     /// state_code, state_label, remark (the reviewer's note; only when the customer may see it
-    /// and the deposit was not credited, as in the app), bank_operation_type_name,
-    /// receiving_bank_name, receiving_bank_account (last 4 digits), paying_bank_name,
-    /// paying_bank_account (last 4 digits), voucher_count, modify_fields (fields the customer is
-    /// asked to correct)}. Times are Hong Kong time (+08:00).
+    /// and the deposit was not credited, as in the app; when absent, do not guess a reason),
+    /// bank_operation_type_name, receiving_bank_name, receiving_bank_account (last 4 digits),
+    /// paying_bank_name, paying_bank_account (last 4 digits), voucher_count, modify_fields
+    /// (fields the customer is asked to correct), ...}; see --schema for every field. Times are
+    /// Hong Kong time (+08:00).
     ///
     /// Not available for accounts in the US data center (there is no US equivalent).
     ///
@@ -1858,9 +1859,10 @@ pub enum Commands {
     ///
     /// Returns {id, created_at, currency, amount, fee, mmf_fee, state, state_label,
     /// state_description, admin_remark, statement_remark (both shown to the customer in the
-    /// app), bank_name, bank_account (last 4 digits), swift_code, progress[]{title, desc, done,
-    /// time, estimate_time, estimate_desc, sub_steps}}; a step with done=false has not happened,
-    /// so read its estimate. Times are Hong Kong time (+08:00).
+    /// app), bank_name, bank_account (last 4 digits), swift_code, progress[]{title, desc, reached,
+    /// time, estimate_time, estimate_desc, sub_steps}, ...}; see --schema for every field.
+    /// reached=true means the withdrawal got to that step, not that the step finished; a step
+    /// not reached has only an estimate. Times are Hong Kong time (+08:00).
     ///
     /// Not available for accounts in the US data center (there is no US equivalent).
     ///

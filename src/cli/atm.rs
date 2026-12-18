@@ -700,7 +700,7 @@ pub async fn cmd_withdrawal_detail(id: &str, format: &OutputFormat, verbose: boo
                 let rows = steps
                     .iter()
                     .map(|step| {
-                        let when = if step["done"] == true {
+                        let when = if step["reached"] == true {
                             time_cell(&step["time"])
                         } else {
                             let estimate = time_cell(&step["estimate_time"]);
@@ -867,7 +867,8 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
                     "remark",
                     "string",
                     "Reviewer's note (e.g. why it was rejected); only when the customer may see it \
-                     and the deposit was not credited, as in the app",
+                     and the deposit was not credited, as in the app. Absent: do not guess a \
+                     reason",
                 ),
                 field("bank_operation_type_name", "string", "Deposit method"),
                 field("can_cancel", "boolean", "Whether it can still be cancelled"),
@@ -880,7 +881,6 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
                 field("paying_bank_swift_code", "string", "Paying bank SWIFT code"),
                 field("voucher_count", "number", "Receipts uploaded"),
                 field("modify_fields", "string[]", "Fields the customer is asked to correct"),
-                field("modify_template", "string", "Message of the correction request"),
             ],
         ),
         "withdrawal-detail" => schema(
@@ -930,9 +930,9 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
                 field(
                     "progress",
                     "object[]",
-                    "Progress steps in order: {title, desc, done (the step has happened), state, \
-                     time, estimate_time, estimate_desc (for a step not done yet), \
-                     sub_steps[]{title, time}}",
+                    "Progress steps in order: {title, desc, reached (the withdrawal got to this \
+                     step; not that it finished), state, time, estimate_time, estimate_desc (for \
+                     a step not reached yet), sub_steps[]{title, time}}",
                 ),
             ],
         ),

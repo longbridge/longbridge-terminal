@@ -732,12 +732,12 @@ pub(crate) fn shape_deposit_detail(item: &DepositDetail) -> Value {
         "paying_bank_swift_code": item.user_bank_swift_code,
         "voucher_count": item.voucher_count,
         "modify_fields": (!item.modify_fields.is_empty()).then_some(&item.modify_fields),
-        "modify_template": item.modify_template,
     }))
 }
 
 /// One withdrawal progress step, without upstream's internal node keys;
-/// `done` is whether it has happened (it has a time).
+/// `reached` is whether the withdrawal got to it (it has a time), which does
+/// not mean the step finished.
 fn shape_progress_step(step: &WithdrawalProgressStep) -> Value {
     let sub_steps: Vec<Value> = step
         .sub_steps
@@ -747,7 +747,7 @@ fn shape_progress_step(step: &WithdrawalProgressStep) -> Value {
     json!({
         "title": step.title,
         "desc": step.desc,
-        "done": step.time.is_some(),
+        "reached": step.time.is_some(),
         "state": step.state,
         "time": hk_time(step.time),
         "estimate_time": hk_time(step.estimate_time),
@@ -880,8 +880,8 @@ mod tests {
         for personal in ["name", "bank_account_name", "payee_address"] {
             assert!(shaped.get(personal).is_none(), "{personal} not given");
         }
-        assert_eq!(shaped["progress"][0]["done"], true, "happened");
-        assert_eq!(shaped["progress"][1]["done"], false, "estimated");
+        assert_eq!(shaped["progress"][0]["reached"], true, "reached");
+        assert_eq!(shaped["progress"][1]["reached"], false, "estimated");
         let progress = shaped["progress"].as_array().expect("progress");
         assert_eq!(progress.len(), 2, "two steps");
         assert!(
