@@ -654,21 +654,22 @@ fn print_fields(value: &Value) {
     print_table(&["field", "value"], rows, &OutputFormat::Pretty);
 }
 
-/// Upstream's own code for "this account has no record with that id": the
-/// deposit detail fails such an id with 203501 ("internal server error"), the
-/// withdrawal detail with 2031000 ("系统繁忙"); neither is an outage.
-const DEPOSIT_NOT_FOUND_CODE: i32 = 203_501;
-const WITHDRAWAL_NOT_FOUND_CODE: i32 = 2_031_000;
+/// Upstream's code for a detail lookup that failed: an id the account has
+/// no record of fails the deposit detail with 203501 ("internal server
+/// error") and the withdrawal detail with 2031000 ("系统繁忙"). A real outage
+/// can return the same codes, so neither proves the record is missing.
+const DEPOSIT_LOOKUP_FAILED_CODE: i32 = 203_501;
+const WITHDRAWAL_LOOKUP_FAILED_CODE: i32 = 2_031_000;
 
-/// A detail call: an id the account has no record of (the SDK's empty-record
-/// code or upstream's own not-found code) gets an error that says so and
-/// points at the list, instead of upstream's misleading server-error text.
+/// A detail call. The SDK's empty-record code means the account has no such
+/// record; upstream's lookup-failed code is either that or an outage, and the
+/// error says so instead of upstream's misleading server-error text.
 async fn detail_call<T, Fut>(
     command: &str,
     path: &str,
     list: &str,
     id: &str,
-    upstream_not_found: i32,
+    lookup_failed: i32,
     verbose: bool,
     call: Fut,
 ) -> Result<T>
@@ -680,12 +681,19 @@ where
     }
     match call.await {
         Err(longbridge::Error::HttpClient(HttpClientError::OpenApi { code, .. }))
-            if code == longbridge::httpclient::RECORD_NOT_FOUND_CODE
-                || code == upstream_not_found =>
+            if code == longbridge::httpclient::RECORD_NOT_FOUND_CODE =>
         {
             anyhow::bail!(
-                "no record with id {id} on this account (upstream code {code}); use an id from \
-                 `longbridge {list}`. If the id did come from that list, retry later."
+                "no record with id {id} on this account; use an id from `longbridge {list}`"
+            )
+        }
+        Err(longbridge::Error::HttpClient(HttpClientError::OpenApi { code, .. }))
+            if code == lookup_failed =>
+        {
+            anyhow::bail!(
+                "could not look up id {id} (upstream code {code}): it is not an id from \
+                 `longbridge {list}` for this account, or the service is temporarily \
+                 unavailable. Check the id against `longbridge {list}`, then retry later"
             )
         }
         other => other.map_err(|err| ap_only_error(command, anyhow::Error::from(err))),
@@ -698,10 +706,10 @@ pub async fn cmd_deposit_detail(id: &str, format: &OutputFormat, verbose: bool) 
     let ctx = crate::openapi::statement();
     let detail = detail_call(
         "deposit-detail",
-        "/v1/account/deposits/{id}",
+        &format!("/v1/account/deposits/{id}"),
         "deposits",
         id,
-        DEPOSIT_NOT_FOUND_CODE,
+        DEPOSIT_LOOKUP_FAILED_CODE,
         verbose,
         ctx.deposit_detail(id),
     )
@@ -726,10 +734,10 @@ pub async fn cmd_withdrawal_detail(id: &str, format: &OutputFormat, verbose: boo
     let ctx = crate::openapi::statement();
     let detail = detail_call(
         "withdrawal-detail",
-        "/v1/account/withdrawals/{id}",
+        &format!("/v1/account/withdrawals/{id}"),
         "withdrawals",
         id,
-        WITHDRAWAL_NOT_FOUND_CODE,
+        WITHDRAWAL_LOOKUP_FAILED_CODE,
         verbose,
         ctx.withdrawal_detail(id),
     )
@@ -743,7 +751,7 @@ pub async fn cmd_withdrawal_detail(id: &str, format: &OutputFormat, verbose: boo
                 println!("\nProgress:");
                 let rows = steps
                     .iter()
-                    .map(|step| {
+                    .flat_map(|step| {
                         let when = if step["reached"] == true {
                             time_cell(&step["time"])
                         } else {
@@ -761,7 +769,21 @@ pub async fn cmd_withdrawal_detail(id: &str, format: &OutputFormat, verbose: boo
                                 parts.join(", ")
                             }
                         };
-                        vec![cell(&step["title"]), cell(&step["desc"]), when]
+                        let sub_steps =
+                            step["sub_steps"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .map(|sub| {
+                                    vec![
+                                        format!("  - {}", cell(&sub["title"])),
+                                        "-".to_string(),
+                                        time_cell(&sub["time"]),
+                                    ]
+                                });
+                        std::iter::once(vec![cell(&step["title"]), cell(&step["desc"]), when])
+                            .chain(sub_steps)
+                            .collect::<Vec<_>>()
                     })
                     .collect();
                 print_table(

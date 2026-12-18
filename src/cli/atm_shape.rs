@@ -695,9 +695,9 @@ pub(crate) fn check_record_id<'a>(id: &'a str, list: &str) -> Result<&'a str> {
     Ok(trimmed)
 }
 
-/// `deposit-detail` output, as the MCP server's `deposit_detail`. `remark`
-/// (the reviewer's note) follows the app through the SDK's
-/// `customer_visible_remark`: shown only when upstream marks it
+/// `deposit-detail` output, with the same fields as the MCP server's
+/// `deposit_detail`. `remark` (the reviewer's note) is the SDK's, which
+/// already follows the app: present only when upstream marks it
 /// customer-visible and the deposit was not credited. Bank accounts are masked
 /// to their last 4 digits.
 pub(crate) fn shape_deposit_detail(item: &DepositDetail) -> Value {
@@ -720,7 +720,7 @@ pub(crate) fn shape_deposit_detail(item: &DepositDetail) -> Value {
         "state_code": code(item.state_code_raw),
         "state_label": label(deposit_label(item.state_code)),
         "sub_state_code": item.sub_state_code,
-        "remark": item.customer_visible_remark(),
+        "remark": item.remark,
         "bank_operation_type_name": item.bank_operation_type_name,
         "reference_no": item.reference_no,
         "can_cancel": item.can_cancel,
