@@ -1043,7 +1043,7 @@ mod tests {
         );
     }
 
-    /// A failed SDK call with OpenAPI `code`; the SDK's error type is large.
+    /// A failed SDK call with error `code`; the SDK's error type is large.
     #[allow(clippy::result_large_err)]
     fn openapi_error(code: i32) -> longbridge::Result<()> {
         Err(longbridge::Error::HttpClient(HttpClientError::OpenApi {
