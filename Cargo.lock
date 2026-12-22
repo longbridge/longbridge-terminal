@@ -2734,7 +2734,7 @@ dependencies = [
 
 [[package]]
 name = "longbridge-terminal"
-version = "0.34.1"
+version = "0.35.0"
 dependencies = [
  "aes-gcm",
  "ansi-parser",
