@@ -897,7 +897,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "117725a109d387c937a1533ce01b450cbde6b88abceea8473c4d7a85853cda3c"
 dependencies = [
  "lazy_static",
- "windows-sys 0.48.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2605,8 +2605,9 @@ checksum = "5e5032e24019045c762d3c0f28f5b6b8bbf38563a65908389bf7978758920897"
 
 [[package]]
 name = "longbridge"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi.git?branch=feat%2Fasset-deposit-withdrawal-detail#2df7b01164e7d9851ba47e1418e5b4ec43cfe6a3"
+version = "5.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85175b6102d2a22364822eedd15275bfa7db029403ca3e0c10c3bafde99e01b5"
 dependencies = [
  "anyhow",
  "bitflags 2.10.0",
@@ -2659,8 +2660,9 @@ dependencies = [
 
 [[package]]
 name = "longbridge-candlesticks"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi.git?branch=feat%2Fasset-deposit-withdrawal-detail#2df7b01164e7d9851ba47e1418e5b4ec43cfe6a3"
+version = "5.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "55c97074f0e99ec6a2816f3fe3de93c89d099b9a44f80e8dd21d1ec49557a51c"
 dependencies = [
  "bitflags 2.10.0",
  "num-traits",
@@ -2671,16 +2673,18 @@ dependencies = [
 
 [[package]]
 name = "longbridge-geo"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi.git?branch=feat%2Fasset-deposit-withdrawal-detail#2df7b01164e7d9851ba47e1418e5b4ec43cfe6a3"
+version = "5.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a672169de46a27f7b1e94b4c06286e751593236989472daaa084d297013d05f8"
 dependencies = [
  "reqwest",
 ]
 
 [[package]]
 name = "longbridge-httpcli"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi.git?branch=feat%2Fasset-deposit-withdrawal-detail#2df7b01164e7d9851ba47e1418e5b4ec43cfe6a3"
+version = "5.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c810b48d76e72bd301466a6d44463a8a73711cf539dbf5eea83d6c6e817fc27c"
 dependencies = [
  "dotenv",
  "eventsource-stream",
@@ -2702,8 +2706,9 @@ dependencies = [
 
 [[package]]
 name = "longbridge-oauth"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi.git?branch=feat%2Fasset-deposit-withdrawal-detail#2df7b01164e7d9851ba47e1418e5b4ec43cfe6a3"
+version = "5.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9c282512d867f5fffa1079b3664f7404ba18591a33f24b7c7cda94f90f7a3dd9"
 dependencies = [
  "dirs 6.0.0",
  "futures-util",
@@ -2719,8 +2724,9 @@ dependencies = [
 
 [[package]]
 name = "longbridge-proto"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi.git?branch=feat%2Fasset-deposit-withdrawal-detail#2df7b01164e7d9851ba47e1418e5b4ec43cfe6a3"
+version = "5.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cec6b0a57536a5843b3acc9aca9dfa4d66ff0cc3ca1542b57d798b66f49a1dfe"
 dependencies = [
  "prost 0.14.3",
  "serde",
@@ -2803,8 +2809,9 @@ dependencies = [
 
 [[package]]
 name = "longbridge-wscli"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi.git?branch=feat%2Fasset-deposit-withdrawal-detail#2df7b01164e7d9851ba47e1418e5b4ec43cfe6a3"
+version = "5.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb29a7bd6a7978720174a63fb0cefdeb195fe5135383c1abcbab1b46b0058437"
 dependencies = [
  "byteorder",
  "flate2",
@@ -6058,7 +6065,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
