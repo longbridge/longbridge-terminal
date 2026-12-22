@@ -19,9 +19,10 @@ use serde_json::Value;
 
 use super::api::retry_rate_limited;
 use super::atm_shape::{
-    bank_cards_output, check_bank_card_id, check_deposit_states, clamp_deposit_page_size,
-    clamp_page_size, date_range, edda_output, page_number, shape_deposits, shape_edda_status,
-    shape_transfers_in, shape_transfers_out, shape_withdrawals, split_list, transfer_in_state,
+    bank_cards_output, check_bank_card_id, check_deposit_states, check_record_id,
+    clamp_deposit_page_size, clamp_page_size, date_range, edda_output, page_number,
+    shape_deposit_detail, shape_deposits, shape_edda_status, shape_transfers_in,
+    shape_transfers_out, shape_withdrawal_detail, shape_withdrawals, split_list, transfer_in_state,
     transfer_out_state,
 };
 use super::output::print_table;
@@ -633,6 +634,164 @@ pub async fn cmd_deposits(
     Ok(())
 }
 
+/// Print the scalar fields of a detail object as a two-column table, in the
+/// object's own order; arrays and objects are printed by the caller.
+fn print_fields(value: &Value) {
+    let rows: Vec<Vec<String>> = value
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, v)| !v.is_array() && !v.is_object())
+        .map(|(k, v)| {
+            let shown = if k.ends_with("_at") {
+                time_cell(v)
+            } else {
+                cell(v)
+            };
+            vec![k.clone(), shown]
+        })
+        .collect();
+    print_table(&["field", "value"], rows, &OutputFormat::Pretty);
+}
+
+/// Upstream's code for a detail lookup that failed: an id the account has
+/// no record of fails the deposit detail with 203501 ("internal server
+/// error") and the withdrawal detail with 2031000 ("系统繁忙"). A real outage
+/// can return the same codes, so neither proves the record is missing.
+const DEPOSIT_LOOKUP_FAILED_CODE: i32 = 203_501;
+const WITHDRAWAL_LOOKUP_FAILED_CODE: i32 = 2_031_000;
+
+/// A detail call. Upstream's lookup-failed code is an unknown id or an
+/// outage, and the SDK's empty-record code has never come from the real
+/// routes (it could also be a payload the SDK does not understand), so both
+/// get one error that says the id is wrong or the service unavailable,
+/// instead of upstream's misleading server-error text.
+async fn detail_call<T, Fut>(
+    command: &str,
+    path: &str,
+    list: &str,
+    id: &str,
+    lookup_failed: i32,
+    verbose: bool,
+    call: Fut,
+) -> Result<T>
+where
+    Fut: Future<Output = longbridge::Result<T>>,
+{
+    if verbose {
+        eprintln!("* GET {path}");
+    }
+    match call.await {
+        Err(longbridge::Error::HttpClient(HttpClientError::OpenApi { code, .. }))
+            if code == lookup_failed || code == longbridge::httpclient::RECORD_NOT_FOUND_CODE =>
+        {
+            anyhow::bail!(
+                "could not look up id {id} (upstream code {code}): it is not an id from \
+                 `longbridge {list}` for this account, or the service is temporarily \
+                 unavailable. Check the id against `longbridge {list}`, then retry later"
+            )
+        }
+        other => other.map_err(|err| ap_only_error(command, anyhow::Error::from(err))),
+    }
+}
+
+/// Show one deposit record's details.
+pub async fn cmd_deposit_detail(id: &str, format: &OutputFormat, verbose: bool) -> Result<()> {
+    let id = check_record_id(id, "deposits")?;
+    let ctx = crate::openapi::statement();
+    let detail = detail_call(
+        "deposit-detail",
+        &format!("/v1/account/deposits/{id}"),
+        "deposits",
+        id,
+        DEPOSIT_LOOKUP_FAILED_CODE,
+        verbose,
+        ctx.deposit_detail(id),
+    )
+    .await?;
+    let value = shape_deposit_detail(&detail);
+    match format {
+        OutputFormat::Json => print_shaped_json(&value),
+        OutputFormat::Pretty => {
+            print_fields(&value);
+            if let Some(fields) = value["modify_fields"].as_array() {
+                let names: Vec<String> = fields.iter().map(cell).collect();
+                println!("\nFields to correct: {}", names.join(", "));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Show one withdrawal record's details, with its progress steps.
+pub async fn cmd_withdrawal_detail(id: &str, format: &OutputFormat, verbose: bool) -> Result<()> {
+    let id = check_record_id(id, "withdrawals")?;
+    let ctx = crate::openapi::statement();
+    let detail = detail_call(
+        "withdrawal-detail",
+        &format!("/v1/account/withdrawals/{id}"),
+        "withdrawals",
+        id,
+        WITHDRAWAL_LOOKUP_FAILED_CODE,
+        verbose,
+        ctx.withdrawal_detail(id),
+    )
+    .await?;
+    let value = shape_withdrawal_detail(&detail);
+    match format {
+        OutputFormat::Json => print_shaped_json(&value),
+        OutputFormat::Pretty => {
+            print_fields(&value);
+            if let Some(steps) = value["progress"].as_array() {
+                println!("\nProgress:");
+                let rows = steps
+                    .iter()
+                    .flat_map(|step| {
+                        let when = if step["reached"] == true {
+                            time_cell(&step["time"])
+                        } else {
+                            let parts: Vec<String> = [
+                                step.get("estimate_time")
+                                    .map(|t| format!("expected {}", time_cell(t))),
+                                step.get("estimate_desc").map(cell),
+                            ]
+                            .into_iter()
+                            .flatten()
+                            .collect();
+                            if parts.is_empty() {
+                                "-".to_string()
+                            } else {
+                                parts.join(", ")
+                            }
+                        };
+                        let sub_steps =
+                            step["sub_steps"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .map(|sub| {
+                                    vec![
+                                        format!("  - {}", cell(&sub["title"])),
+                                        "-".to_string(),
+                                        time_cell(&sub["time"]),
+                                    ]
+                                });
+                        std::iter::once(vec![cell(&step["title"]), cell(&step["desc"]), when])
+                            .chain(sub_steps)
+                            .collect::<Vec<_>>()
+                    })
+                    .collect();
+                print_table(
+                    &["step", "description", "time"],
+                    rows,
+                    &OutputFormat::Pretty,
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::ResponseSchema> {
     use super::schema::{field, schema, RootKind};
 
@@ -750,6 +909,101 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
                 ),
             ],
         ),
+        "deposit-detail" => schema(
+            "One deposit record's details",
+            RootKind::Object,
+            vec![
+                field("id", "string", "Deposit id"),
+                field("order_id", "string", "Order id"),
+                field("reference_no", "string", "Reference number"),
+                field("created_at", "string", "Applied time (+08:00)"),
+                field("updated_at", "string", "Last update time (+08:00)"),
+                field("credited_at", "string", "Credited time (+08:00), once credited"),
+                field("currency", "string", "Currency"),
+                field("amount", "string", "Amount notified/applied"),
+                field("receivable_amount", "string", "Amount received; 0 = not received yet"),
+                field("fee", "string", "Fee"),
+                field("state", "string", "Status text"),
+                field("state_code", "number", "Raw state code"),
+                field(
+                    "state_label",
+                    "string",
+                    "processing/credited/failed/cancelled/invalidated/rejected",
+                ),
+                field("sub_state_code", "number", "Sub-state code"),
+                field(
+                    "remark",
+                    "string",
+                    "Reviewer's note (e.g. why it was rejected); only when the customer may see it \
+                     and the deposit was not credited, as in the app. Absent: do not guess a \
+                     reason",
+                ),
+                field("bank_operation_type_name", "string", "Deposit method"),
+                field("can_cancel", "boolean", "Whether it can still be cancelled"),
+                field("receiving_bank_name", "string", "Receiving (Longbridge) bank"),
+                field("receiving_bank_account", "string", "Receiving account, last 4 digits"),
+                field("receiving_account_name", "string", "Receiving (Longbridge) account name"),
+                field("fps_account", "string", "FPS account to pay to"),
+                field("paying_bank_name", "string", "Paying bank"),
+                field("paying_bank_account", "string", "Paying account, last 4 digits"),
+                field("paying_bank_swift_code", "string", "Paying bank SWIFT code"),
+                field("voucher_count", "number", "Receipts uploaded"),
+                field("modify_fields", "string[]", "Fields the customer is asked to correct"),
+            ],
+        ),
+        "withdrawal-detail" => schema(
+            "One withdrawal record's details",
+            RootKind::Object,
+            vec![
+                field("id", "string", "Withdrawal id"),
+                field("order_id", "string", "Order id"),
+                field("created_at", "string", "Applied time (+08:00)"),
+                field("updated_at", "string", "Last update time (+08:00)"),
+                field("currency", "string", "Currency"),
+                field("amount", "string", "Amount applied"),
+                field("fee", "string", "Fee"),
+                field("mmf_fee", "string", "Money-market fund fee"),
+                field("state", "number", "Raw state code"),
+                field("state_label", "string", "State name"),
+                field(
+                    "state_description",
+                    "string",
+                    "Status text as the app shows it",
+                ),
+                field(
+                    "admin_remark",
+                    "string",
+                    "Longbridge's note, shown to the customer in the app",
+                ),
+                field(
+                    "statement_remark",
+                    "string",
+                    "Statement note, shown in the app",
+                ),
+                field("payment_method", "string", "Payment method"),
+                field("bank_name", "string", "Receiving bank"),
+                field("bank_name_en", "string", "Receiving bank, English name"),
+                field("bank_account", "string", "Receiving account, last 4 digits"),
+                field("swift_code", "string", "Receiving bank SWIFT code"),
+                field(
+                    "can_edit_card",
+                    "boolean",
+                    "Whether the receiving card can still be changed",
+                ),
+                field(
+                    "can_edit_address",
+                    "boolean",
+                    "Whether the payee address can still be changed",
+                ),
+                field(
+                    "progress",
+                    "object[]",
+                    "Progress steps in order: {title, desc, reached (the withdrawal got to this \
+                     step; not that it finished), time, estimate_time, estimate_desc (for a step \
+                     not reached yet, when upstream has an estimate), sub_steps[]{title, time}}",
+                ),
+            ],
+        ),
         _ => return None,
     };
     Some(schema)
@@ -787,6 +1041,58 @@ mod tests {
                 .starts_with("`longbridge coupon list` is not available"),
             "an SDK-wrapped restriction is recognised too"
         );
+    }
+
+    /// A failed SDK call with error `code`; the SDK's error type is large.
+    #[allow(clippy::result_large_err)]
+    fn openapi_error(code: i32) -> longbridge::Result<()> {
+        Err(longbridge::Error::HttpClient(HttpClientError::OpenApi {
+            code,
+            message: "internal server error".to_string(),
+            trace_id: String::new(),
+        }))
+    }
+
+    /// Upstream's lookup-failed code and the SDK's empty-record code both say
+    /// the id is wrong *or* the service is unavailable; another code keeps
+    /// the SDK's error.
+    #[tokio::test]
+    async fn a_failed_detail_lookup_is_not_reported_as_missing() {
+        for code in [
+            DEPOSIT_LOOKUP_FAILED_CODE,
+            longbridge::httpclient::RECORD_NOT_FOUND_CODE,
+        ] {
+            let err = detail_call(
+                "deposit-detail",
+                "/v1/account/deposits/42",
+                "deposits",
+                "42",
+                DEPOSIT_LOOKUP_FAILED_CODE,
+                false,
+                std::future::ready(openapi_error(code)),
+            )
+            .await
+            .expect_err("lookup failed")
+            .to_string();
+            assert!(
+                err.starts_with("could not look up id 42")
+                    && err.contains("temporarily unavailable"),
+                "{code}: {err}"
+            );
+        }
+        let other = detail_call(
+            "deposit-detail",
+            "/v1/account/deposits/42",
+            "deposits",
+            "42",
+            DEPOSIT_LOOKUP_FAILED_CODE,
+            false,
+            std::future::ready(openapi_error(WITHDRAWAL_LOOKUP_FAILED_CODE)),
+        )
+        .await
+        .expect_err("still an error")
+        .to_string();
+        assert!(!other.contains("could not look up"), "{other}");
     }
 
     #[test]
