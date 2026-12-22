@@ -1761,7 +1761,7 @@ pub enum Commands {
 
     // Backticks render literally in `--help`, so field names stay bare here.
     #[allow(clippy::doc_markdown)]
-    /// List withdrawal history for the current account, newest first
+    /// List withdrawal history (newest first), or show one withdrawal with `withdrawals detail <ID>`
     ///
     /// Returns {list[]{id, order_id, created_at, currency, amount (amount applied for), fee
     /// (withdrawal fee; empty or absent on old records), settlement_amount (amount actually paid
@@ -1776,8 +1776,11 @@ pub enum Commands {
     /// Not available for accounts in the US data center (there is no US equivalent).
     ///
     /// Example: longbridge withdrawals
-    /// Example: longbridge withdrawals --page 2 --limit 50 --start 2026-01-01
+    ///
+    /// Example: longbridge withdrawals --page 2 --count 50 --start 2026-01-01
+    ///
     /// Example: longbridge withdrawals detail 88
+    #[command(args_conflicts_with_subcommands = true)]
     Withdrawals {
         /// Page number (default: 1)
         #[arg(long, default_value = "1")]
@@ -1797,7 +1800,7 @@ pub enum Commands {
 
     // Backticks render literally in `--help`, so field names stay bare here.
     #[allow(clippy::doc_markdown)]
-    /// List deposit history for the current account, newest first
+    /// List deposit history (newest first), or show one deposit with `deposits detail <ID>`
     ///
     /// Returns {items[]{id, created_at, updated_at, currency, amount (amount the user
     /// notified/applied for), receivable_amount (amount actually received; 0 means not received
@@ -1811,8 +1814,11 @@ pub enum Commands {
     /// Not available for accounts in the US data center (there is no US equivalent).
     ///
     /// Example: longbridge deposits
+    ///
     /// Example: longbridge deposits --states 0,2 --currencies HKD,USD --start 2026-01-01
+    ///
     /// Example: longbridge deposits detail 2275166
+    #[command(args_conflicts_with_subcommands = true)]
     Deposits {
         /// Page number (default: 1)
         #[arg(long, default_value = "1")]
@@ -1837,6 +1843,14 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: Option<DepositsCmd>,
     },
+
+    /// Renamed to `deposits detail`; kept hidden for one release so 0.35.0 calls still work
+    #[command(name = "deposit-detail", hide = true)]
+    DepositDetail { id: String },
+
+    /// Renamed to `withdrawals detail`; kept hidden for one release so 0.35.0 calls still work
+    #[command(name = "withdrawal-detail", hide = true)]
+    WithdrawalDetail { id: String },
 
     /// Activity reward records (cash, coupon cards, prizes)
     ///
@@ -5346,6 +5360,20 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
                 verbose,
             )
             .await
+        }
+        Commands::DepositDetail { id } => {
+            eprintln!(
+                "warning: `longbridge deposit-detail` is renamed to `longbridge deposits detail <ID>`; \
+                 the old name will be removed in a later release"
+            );
+            atm::cmd_deposit_detail(&id, format, verbose).await
+        }
+        Commands::WithdrawalDetail { id } => {
+            eprintln!(
+                "warning: `longbridge withdrawal-detail` is renamed to `longbridge withdrawals detail <ID>`; \
+                 the old name will be removed in a later release"
+            );
+            atm::cmd_withdrawal_detail(&id, format, verbose).await
         }
         Commands::Reward { cmd } => match cmd {
             RewardCmd::List {

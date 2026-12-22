@@ -909,7 +909,7 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
                 ),
             ],
         ),
-        "deposits detail" => schema(
+        "deposits detail" | "deposit-detail" => schema(
             "One deposit record's details",
             RootKind::Object,
             vec![
@@ -951,7 +951,7 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
                 field("modify_fields", "string[]", "Fields the customer is asked to correct"),
             ],
         ),
-        "withdrawals detail" => schema(
+        "withdrawals detail" | "withdrawal-detail" => schema(
             "One withdrawal record's details",
             RootKind::Object,
             vec![

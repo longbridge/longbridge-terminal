@@ -414,9 +414,8 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<ResponseSchema> {
         "sharelist" => sharelist::schema_for_path(path),
         "quant" => run_script::schema_for_path(path),
         "screener" => screener::schema_for_path(path),
-        "bank-cards" | "edda" | "stock-transfer" | "withdrawals" | "deposits" => {
-            atm::schema_for_path(path)
-        }
+        "bank-cards" | "edda" | "stock-transfer" | "withdrawals" | "deposits"
+        | "deposit-detail" | "withdrawal-detail" => atm::schema_for_path(path),
         "reward" | "coupon" => reward::schema_for_path(path),
         "ipo" => ipo::schema_for_path(path),
         "agent" => agent::schema_for_path(path),
@@ -633,7 +632,7 @@ mod tests {
             let paths = real_leaf_paths(&root);
             assert_eq!(
                 paths.len(),
-                199,
+                201,
                 "real command count changed; review schema coverage"
             );
 
@@ -656,5 +655,22 @@ mod tests {
         assert_eq!(signals.root, RootKind::Object);
         assert_eq!(signal.root, RootKind::Object);
         assert_eq!(facts.root, RootKind::Array);
+    }
+
+    /// `deposits` / `withdrawals` have a `detail` subcommand, so they are not
+    /// leaves and the coverage test above skips their list schema.
+    #[test]
+    fn atm_lists_and_details_have_their_own_schemas() {
+        let path = |words: &[&str]| words.iter().map(ToString::to_string).collect::<Vec<_>>();
+        for (list, detail, old) in [
+            ("deposits", "detail", "deposit-detail"),
+            ("withdrawals", "detail", "withdrawal-detail"),
+        ] {
+            let list_schema = schema_for_path(&path(&[list])).expect("list schema");
+            let detail_schema = schema_for_path(&path(&[list, detail])).expect("detail schema");
+            let old_schema = schema_for_path(&path(&[old])).expect("old-name schema");
+            assert_ne!(list_schema.summary, detail_schema.summary, "{list}");
+            assert_eq!(old_schema.summary, detail_schema.summary, "{old}");
+        }
     }
 }

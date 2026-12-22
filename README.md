@@ -242,9 +242,9 @@ longbridge macrodata US00175 [--start 2024-01-01] [--end 2024-12-31]  # Historic
 longbridge bank-cards                                               # Linked bank cards: verification, binding, authorizations (account last 4 digits)
 longbridge edda list                                                # eDDA authorizations across linked bank cards
 longbridge edda status --card-id 434810 --currency HKD              # eDDA applications filed for one card and currency
-longbridge withdrawals [--page 1] [--limit 20] [--start 2026-01-01] [--end 2026-03-31]  # Withdrawal history
+longbridge withdrawals [--page 1] [--count 20] [--start 2026-01-01] [--end 2026-03-31]  # Withdrawal history
 longbridge withdrawals detail <ID>                                  # One withdrawal: Longbridge's note, progress steps, expected arrival
-longbridge deposits [--page 1] [--limit 20] [--states 0,2] [--currencies HKD,USD] [--start 2026-01-01] [--end 2026-03-31]  # Deposit history (states: 0 processing, 1 credited, 2 failed, 3 cancelled, 4 invalidated, 5 rejected)
+longbridge deposits [--page 1] [--count 20] [--states 0,2] [--currencies HKD,USD] [--start 2026-01-01] [--end 2026-03-31]  # Deposit history (states: 0 processing, 1 credited, 2 failed, 3 cancelled, 4 invalidated, 5 rejected)
 longbridge deposits detail <ID>                                     # One deposit: why it was rejected or is held, banks, fee
 longbridge stock-transfer in [--market HK] [--state 0] [--start 2026-01-01] [--end 2026-03-31]  # Stock transfer-in applications
 longbridge stock-transfer out [--market HK] [--state 0] [--start 2026-01-01] [--end 2026-03-31] # Stock transfer-out applications
