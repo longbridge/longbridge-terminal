@@ -684,7 +684,7 @@ pub(crate) fn shape_deposits(resp: &DepositsResponse) -> Value {
     finish(json!({ "items": list, "has_more": resp.has_more }))
 }
 
-/// Validate a `deposit-detail` / `withdrawal-detail` id: the numeric id from
+/// Validate a `deposits detail` / `withdrawals detail` id: the numeric id from
 /// the list (`deposits` items[].id, `withdrawals` list[].id).
 pub(crate) fn check_record_id<'a>(id: &'a str, list: &str) -> Result<&'a str> {
     let trimmed = id.trim();
@@ -695,7 +695,7 @@ pub(crate) fn check_record_id<'a>(id: &'a str, list: &str) -> Result<&'a str> {
     Ok(trimmed)
 }
 
-/// `deposit-detail` output: the MCP server's `deposit_detail` fields, except
+/// `deposits detail` output: the MCP server's `deposit_detail` fields, except
 /// `status`, with `state_label` named as in the `deposits` list (the two are
 /// kept in sync by hand). `remark` (the reviewer's note) is the SDK's, which
 /// already follows the app: present only when upstream marks it
@@ -757,7 +757,7 @@ fn shape_progress_step(step: &WithdrawalProgressStep) -> Value {
     })
 }
 
-/// `withdrawal-detail` output, as the MCP server's `withdrawal_detail`: both
+/// `withdrawals detail` output, as the MCP server's `withdrawal_detail`: both
 /// notes the app shows the customer, the receiving bank (account masked to its
 /// last 4 digits; the payee's name and address are not modelled by the SDK)
 /// and the progress steps.
