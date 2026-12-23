@@ -1761,7 +1761,7 @@ pub enum Commands {
 
     // Backticks render literally in `--help`, so field names stay bare here.
     #[allow(clippy::doc_markdown)]
-    /// List withdrawal history for the current account, newest first
+    /// List withdrawal history (newest first), or show one withdrawal with `withdrawals detail <ID>`
     ///
     /// Returns {list[]{id, order_id, created_at, currency, amount (amount applied for), fee
     /// (withdrawal fee; empty or absent on old records), settlement_amount (amount actually paid
@@ -1771,12 +1771,15 @@ pub enum Commands {
     /// bank_account (last 4 digits; matches cards[].account from bank-cards),
     /// display_bank_account, user_bank_swift_code}, total, has_more (a full page came back;
     /// request the next page)}. For one withdrawal's notes, progress and expected arrival use
-    /// `withdrawal-detail`. Times are Hong Kong time (+08:00).
+    /// `withdrawals detail <ID>`. Times are Hong Kong time (+08:00).
     ///
     /// Not available for accounts in the US data center (there is no US equivalent).
     ///
     /// Example: longbridge withdrawals
-    /// Example: longbridge withdrawals --page 2 --limit 50 --start 2026-01-01
+    ///
+    /// Example: longbridge withdrawals --page 2 --count 50 --start 2026-01-01
+    ///
+    /// Example: longbridge withdrawals detail 88
     Withdrawals {
         /// Page number (default: 1)
         #[arg(long, default_value = "1")]
@@ -1790,11 +1793,16 @@ pub enum Commands {
         /// Applied on or before this date (yyyy-mm-dd as a Hong Kong date, or RFC3339)
         #[arg(long)]
         end: Option<String>,
+        /// Words after the command that are not a subcommand, e.g. an id without `detail`
+        #[arg(hide = true)]
+        stray: Vec<String>,
+        #[command(subcommand)]
+        cmd: Option<WithdrawalsCmd>,
     },
 
     // Backticks render literally in `--help`, so field names stay bare here.
     #[allow(clippy::doc_markdown)]
-    /// List deposit history for the current account, newest first
+    /// List deposit history (newest first), or show one deposit with `deposits detail <ID>`
     ///
     /// Returns {items[]{id, created_at, updated_at, currency, amount (amount the user
     /// notified/applied for), receivable_amount (amount actually received; 0 means not received
@@ -1803,12 +1811,15 @@ pub enum Commands {
     /// bank_operation_type_name (deposit method, e.g. eDDA, FPS, bank transfer), reference_no,
     /// can_cancel, voucher_count (receipts uploaded)}, has_more (a full page came back; request
     /// the next page)}. There is no reliable total count. For why one deposit was rejected or is
-    /// held use `deposit-detail`. Times are Hong Kong time (+08:00).
+    /// held use `deposits detail <ID>`. Times are Hong Kong time (+08:00).
     ///
     /// Not available for accounts in the US data center (there is no US equivalent).
     ///
     /// Example: longbridge deposits
+    ///
     /// Example: longbridge deposits --states 0,2 --currencies HKD,USD --start 2026-01-01
+    ///
+    /// Example: longbridge deposits detail 2275166
     Deposits {
         /// Page number (default: 1)
         #[arg(long, default_value = "1")]
@@ -1830,44 +1841,22 @@ pub enum Commands {
         /// Applied on or before this date (yyyy-mm-dd as a Hong Kong date, or RFC3339)
         #[arg(long)]
         end: Option<String>,
+        /// Words after the command that are not a subcommand, e.g. an id without `detail`
+        #[arg(hide = true)]
+        stray: Vec<String>,
+        #[command(subcommand)]
+        cmd: Option<DepositsCmd>,
     },
 
-    // Backticks render literally in `--help`, so field names stay bare here.
-    #[allow(clippy::doc_markdown)]
-    /// Show one deposit record's details: why it was rejected or is held, the receiving bank and the fee
-    ///
-    /// Returns {id, created_at, credited_at, currency, amount, receivable_amount, fee, state,
-    /// state_code, state_label, remark (the reviewer's note; only when the customer may see it
-    /// and the deposit was not credited, as in the app; when absent, do not guess a reason),
-    /// bank_operation_type_name, receiving_bank_name, receiving_bank_account (last 4 digits),
-    /// paying_bank_name, paying_bank_account (last 4 digits), voucher_count, modify_fields
-    /// (fields the customer is asked to correct), ...}; see --schema for every field. Times are
-    /// Hong Kong time (+08:00).
-    ///
-    /// Not available for accounts in the US data center (there is no US equivalent).
-    ///
-    /// Example: longbridge deposit-detail 2275166
-    #[command(name = "deposit-detail")]
+    /// Renamed to `deposits detail`; kept hidden for one release so 0.35.0 calls still work
+    #[command(name = "deposit-detail", hide = true)]
     DepositDetail {
         /// Deposit id, from `longbridge deposits` (items[].id)
         id: String,
     },
 
-    // Backticks render literally in `--help`, so field names stay bare here.
-    #[allow(clippy::doc_markdown)]
-    /// Show one withdrawal record's details: Longbridge's note, the progress and the expected arrival
-    ///
-    /// Returns {id, created_at, currency, amount, fee, mmf_fee, state, state_label,
-    /// state_description, admin_remark, statement_remark (both shown to the customer in the
-    /// app), bank_name, bank_account (last 4 digits), swift_code, progress[]{title, desc, reached,
-    /// time, estimate_time, estimate_desc, sub_steps}, ...}; see --schema for every field.
-    /// reached=true means the withdrawal got to that step, not that the step finished; a step
-    /// not reached has only an estimate. Times are Hong Kong time (+08:00).
-    ///
-    /// Not available for accounts in the US data center (there is no US equivalent).
-    ///
-    /// Example: longbridge withdrawal-detail 88
-    #[command(name = "withdrawal-detail")]
+    /// Renamed to `withdrawals detail`; kept hidden for one release so 0.35.0 calls still work
+    #[command(name = "withdrawal-detail", hide = true)]
     WithdrawalDetail {
         /// Withdrawal id, from `longbridge withdrawals` (list[].id)
         id: String,
@@ -3141,6 +3130,113 @@ pub enum AlertCmd {
         /// Alert id from the `id` column in `longbridge alert`
         id: String,
     },
+}
+
+#[derive(Subcommand)]
+pub enum DepositsCmd {
+    // Backticks render literally in `--help`, so field names stay bare here.
+    #[allow(clippy::doc_markdown)]
+    /// Show one deposit record's details: why it was rejected or is held, the receiving bank and the fee
+    ///
+    /// Returns {id, created_at, credited_at, currency, amount, receivable_amount, fee, state,
+    /// state_code, state_label, remark (the reviewer's note; only when the customer may see it
+    /// and the deposit was not credited, as in the app; when absent, do not guess a reason),
+    /// bank_operation_type_name, receiving_bank_name, receiving_bank_account (last 4 digits),
+    /// paying_bank_name, paying_bank_account (last 4 digits), voucher_count, modify_fields
+    /// (fields the customer is asked to correct), ...}; see --schema for every field. Times are
+    /// Hong Kong time (+08:00).
+    ///
+    /// Not available for accounts in the US data center (there is no US equivalent).
+    ///
+    /// Example: longbridge deposits detail 2275166
+    Detail {
+        /// Deposit id, from `longbridge deposits` (items[].id)
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum WithdrawalsCmd {
+    // Backticks render literally in `--help`, so field names stay bare here.
+    #[allow(clippy::doc_markdown)]
+    /// Show one withdrawal record's details: Longbridge's note, the progress and the expected arrival
+    ///
+    /// Returns {id, created_at, currency, amount, fee, mmf_fee, state, state_label,
+    /// state_description, admin_remark, statement_remark (both shown to the customer in the
+    /// app), bank_name, bank_account (last 4 digits), swift_code, progress[]{title, desc, reached,
+    /// time, estimate_time, estimate_desc, sub_steps}, ...}; see --schema for every field.
+    /// reached=true means the withdrawal got to that step, not that the step finished; a step
+    /// not reached has only an estimate. Times are Hong Kong time (+08:00).
+    ///
+    /// Not available for accounts in the US data center (there is no US equivalent).
+    ///
+    /// Example: longbridge withdrawals detail 88
+    Detail {
+        /// Withdrawal id, from `longbridge withdrawals` (list[].id)
+        id: String,
+    },
+}
+
+/// New form of a command renamed after 0.35.0, keyed by its clap path.
+pub(crate) fn renamed_command(command: &str) -> Option<&'static str> {
+    match command {
+        "deposit-detail" => Some("longbridge deposits detail <ID>"),
+        "withdrawal-detail" => Some("longbridge withdrawals detail <ID>"),
+        _ => None,
+    }
+}
+
+/// Tell a table-mode caller that `command` was renamed. JSON mode stays
+/// silent on success so stderr is empty or a single JSON object; a failure
+/// carries the same note in the error's `hints`.
+pub(crate) fn warn_renamed(command: &str, format: &OutputFormat) {
+    if let (OutputFormat::Pretty, Some(new)) = (format, renamed_command(command)) {
+        eprintln!(
+            "warning: `longbridge {command}` is renamed to `{new}`; \
+             the old name will be removed in a later release"
+        );
+    }
+}
+
+/// The usage error for words after `deposits` / `withdrawals` that are not a
+/// subcommand (`deposits 123`, `deposits detial 5`): name the `detail` form,
+/// with the id when one was given. `None` when there are no such words.
+pub(crate) fn stray_words_error(list: &str, stray: &[String]) -> Option<anyhow::Error> {
+    let word = stray.first()?;
+    let is_id = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_ascii_digit());
+    let id = if is_id(word) {
+        word.as_str()
+    } else {
+        stray
+            .get(1)
+            .map_or("<ID>", |w| if is_id(w) { w.as_str() } else { "<ID>" })
+    };
+    let typo = !is_id(word) && edit_distance(&word.to_ascii_lowercase(), "detail") <= 2;
+    let lead = if typo {
+        format!("unknown `{list}` subcommand '{word}'; did you mean `detail`?")
+    } else {
+        format!("unknown `{list}` subcommand '{word}'.")
+    };
+    Some(anyhow::anyhow!(
+        "{lead} To show one record run `longbridge {list} detail {id}`; to list records \
+         run `longbridge {list}` with no subcommand"
+    ))
+}
+
+/// Levenshtein distance, for the `detail` typo hint above.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, &cb) in b.iter().enumerate() {
+            let cur = row[j + 1];
+            row[j + 1] = (prev + usize::from(ca != cb)).min(row[j] + 1).min(cur + 1);
+            prev = cur;
+        }
+    }
+    row[b.len()]
 }
 
 #[derive(Subcommand)]
@@ -5291,12 +5387,23 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
                 atm::cmd_stock_transfers_out(&filter.as_filter(), format, verbose).await
             }
         },
+        // `main` prints the rename warning for the 0.35.0 name before any network work.
+        Commands::Withdrawals {
+            cmd: Some(WithdrawalsCmd::Detail { id }),
+            ..
+        }
+        | Commands::WithdrawalDetail { id } => atm::cmd_withdrawal_detail(&id, format, verbose).await,
         Commands::Withdrawals {
             page,
             count,
             start,
             end,
+            stray,
+            cmd: None,
         } => {
+            if let Some(err) = stray_words_error("withdrawals", &stray) {
+                return Err(err);
+            }
             atm::cmd_withdrawals(
                 page,
                 count,
@@ -5308,13 +5415,23 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
             .await
         }
         Commands::Deposits {
+            cmd: Some(DepositsCmd::Detail { id }),
+            ..
+        }
+        | Commands::DepositDetail { id } => atm::cmd_deposit_detail(&id, format, verbose).await,
+        Commands::Deposits {
             page,
             count,
             states,
             currencies,
             start,
             end,
+            stray,
+            cmd: None,
         } => {
+            if let Some(err) = stray_words_error("deposits", &stray) {
+                return Err(err);
+            }
             atm::cmd_deposits(
                 page,
                 count,
@@ -5326,10 +5443,6 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
                 verbose,
             )
             .await
-        }
-        Commands::DepositDetail { id } => atm::cmd_deposit_detail(&id, format, verbose).await,
-        Commands::WithdrawalDetail { id } => {
-            atm::cmd_withdrawal_detail(&id, format, verbose).await
         }
         Commands::Reward { cmd } => match cmd {
             RewardCmd::List {
@@ -5474,6 +5587,98 @@ mod tests {
             .expect("spawn CLI parser thread")
             .join()
             .expect("CLI parser thread")
+    }
+
+    // ─── deposits / withdrawals detail ────────────────────────────────────────
+
+    #[test]
+    fn deposits_and_withdrawals_parse_list_and_detail() {
+        let cmd = |args: &[&str]| parse(args).expect("parses").command.expect("a command");
+
+        assert!(matches!(
+            cmd(&["longbridge", "deposits", "--page", "2"]),
+            Commands::Deposits {
+                page: 2,
+                cmd: None,
+                ..
+            }
+        ));
+        assert!(matches!(
+            cmd(&["longbridge", "deposits", "detail", "5"]),
+            Commands::Deposits { cmd: Some(DepositsCmd::Detail { id }), .. } if id == "5"
+        ));
+        assert!(matches!(
+            cmd(&["longbridge", "withdrawals", "detail", "88"]),
+            Commands::Withdrawals { cmd: Some(WithdrawalsCmd::Detail { id }), .. } if id == "88"
+        ));
+        // A bare id is a stray word, answered with the detail form.
+        assert!(matches!(
+            cmd(&["longbridge", "deposits", "123"]),
+            Commands::Deposits { cmd: None, stray, .. } if stray == ["123"]
+        ));
+        let hint = stray_words_error("deposits", &["123".to_string()])
+            .expect("an error")
+            .to_string();
+        assert!(hint.contains("`longbridge deposits detail 123`"), "{hint}");
+        let typo = stray_words_error("withdrawals", &["detial".to_string(), "88".to_string()])
+            .expect("an error")
+            .to_string();
+        assert!(
+            typo.contains("did you mean `detail`") && typo.contains("withdrawals detail 88"),
+            "{typo}"
+        );
+        assert!(stray_words_error("deposits", &[]).is_none());
+    }
+
+    /// Words after a stray id are still parsed: global flags keep working and
+    /// `--help` still shows help, so the error is JSON when asked for.
+    #[test]
+    fn global_flags_after_a_stray_word_still_apply() {
+        let cli = parse(&["longbridge", "deposits", "123", "--format", "json"]).expect("parses");
+        assert!(matches!(cli.format, OutputFormat::Json));
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Deposits { cmd: None, stray, .. }) if stray == ["123"]
+        ));
+        let Err(help) = parse(&["longbridge", "deposits", "123", "--help"]) else {
+            panic!("`--help` after a stray word must show help");
+        };
+        assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+    }
+
+    /// Global flags may sit between the command and `detail`, as with `order`.
+    #[test]
+    fn global_flags_before_detail_are_accepted() {
+        for flag in [&["--format", "json"][..], &["-v"], &["--lang", "en"]] {
+            let mut args = vec!["longbridge", "deposits"];
+            args.extend_from_slice(flag);
+            args.extend(["detail", "5"]);
+            let cli = parse(&args).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+            assert!(
+                matches!(
+                    cli.command,
+                    Some(Commands::Deposits {
+                        cmd: Some(DepositsCmd::Detail { .. }),
+                        ..
+                    })
+                ),
+                "{args:?}"
+            );
+        }
+    }
+
+    /// The 0.35.0 names still parse, and know their new form.
+    #[test]
+    fn renamed_detail_commands_still_parse() {
+        let cli = parse(&["longbridge", "deposit-detail", "5"]).expect("old name parses");
+        assert!(matches!(cli.command, Some(Commands::DepositDetail { id }) if id == "5"));
+        let cli = parse(&["longbridge", "withdrawal-detail", "88"]).expect("old name parses");
+        assert!(matches!(cli.command, Some(Commands::WithdrawalDetail { id }) if id == "88"));
+        assert_eq!(
+            renamed_command("deposit-detail"),
+            Some("longbridge deposits detail <ID>")
+        );
+        assert_eq!(renamed_command("deposits"), None);
     }
 
     // ─── DC-region flag hygiene ───────────────────────────────────────────────

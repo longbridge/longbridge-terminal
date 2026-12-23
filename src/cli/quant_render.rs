@@ -232,7 +232,7 @@ impl BrailleCanvas {
 
             let Some(v0) = values[i0] else { continue };
             let y0 = px_y(v0);
-            let y1 = values[i1].map_or(y0, &px_y);
+            let y1 = values[i1].map_or(y0, px_y);
 
             let y_lo = y0.min(y1);
             let y_hi = y0.max(y1);

@@ -656,4 +656,22 @@ mod tests {
         assert_eq!(signal.root, RootKind::Object);
         assert_eq!(facts.root, RootKind::Array);
     }
+
+    /// `deposits` / `withdrawals` have a `detail` subcommand, so they are not
+    /// leaves and the coverage test above skips their list schema.
+    #[test]
+    fn atm_lists_and_details_have_their_own_schemas() {
+        let path = |words: &[&str]| words.iter().map(ToString::to_string).collect::<Vec<_>>();
+        for (list, detail, old) in [
+            ("deposits", "detail", "deposit-detail"),
+            ("withdrawals", "detail", "withdrawal-detail"),
+        ] {
+            let list_schema = schema_for_path(&path(&[list])).expect("list schema");
+            let detail_schema = schema_for_path(&path(&[list, detail])).expect("detail schema");
+            let old_schema = schema_for_path(&path(&[old])).expect("old-name schema");
+            assert_ne!(list_schema.summary, detail_schema.summary, "{list}");
+            // The old name routes to the detail schema, not the list one.
+            assert_ne!(old_schema.summary, list_schema.summary, "{old}");
+        }
+    }
 }

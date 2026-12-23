@@ -700,7 +700,7 @@ pub async fn cmd_deposit_detail(id: &str, format: &OutputFormat, verbose: bool) 
     let id = check_record_id(id, "deposits")?;
     let ctx = crate::openapi::statement();
     let detail = detail_call(
-        "deposit-detail",
+        "deposits detail",
         &format!("/v1/account/deposits/{id}"),
         "deposits",
         id,
@@ -728,7 +728,7 @@ pub async fn cmd_withdrawal_detail(id: &str, format: &OutputFormat, verbose: boo
     let id = check_record_id(id, "withdrawals")?;
     let ctx = crate::openapi::statement();
     let detail = detail_call(
-        "withdrawal-detail",
+        "withdrawals detail",
         &format!("/v1/account/withdrawals/{id}"),
         "withdrawals",
         id,
@@ -868,7 +868,7 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
             ],
         ),
         "withdrawals" => schema(
-            "Withdrawal history, newest first",
+            "Withdrawal history, newest first; one record: `withdrawals detail <ID>`",
             RootKind::Object,
             vec![
                 field(
@@ -890,7 +890,7 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
             ],
         ),
         "deposits" => schema(
-            "Deposit history, newest first",
+            "Deposit history, newest first; one record: `deposits detail <ID>`",
             RootKind::Object,
             vec![
                 field(
@@ -909,7 +909,7 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
                 ),
             ],
         ),
-        "deposit-detail" => schema(
+        "deposits detail" | "deposit-detail" => schema(
             "One deposit record's details",
             RootKind::Object,
             vec![
@@ -951,7 +951,7 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
                 field("modify_fields", "string[]", "Fields the customer is asked to correct"),
             ],
         ),
-        "withdrawal-detail" => schema(
+        "withdrawals detail" | "withdrawal-detail" => schema(
             "One withdrawal record's details",
             RootKind::Object,
             vec![
@@ -1063,7 +1063,7 @@ mod tests {
             longbridge::httpclient::RECORD_NOT_FOUND_CODE,
         ] {
             let err = detail_call(
-                "deposit-detail",
+                "deposits detail",
                 "/v1/account/deposits/42",
                 "deposits",
                 "42",
@@ -1081,7 +1081,7 @@ mod tests {
             );
         }
         let other = detail_call(
-            "deposit-detail",
+            "deposits detail",
             "/v1/account/deposits/42",
             "deposits",
             "42",
