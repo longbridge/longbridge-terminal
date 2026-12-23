@@ -1780,7 +1780,6 @@ pub enum Commands {
     /// Example: longbridge withdrawals --page 2 --count 50 --start 2026-01-01
     ///
     /// Example: longbridge withdrawals detail 88
-    #[command(args_conflicts_with_subcommands = true)]
     Withdrawals {
         /// Page number (default: 1)
         #[arg(long, default_value = "1")]
@@ -1818,7 +1817,6 @@ pub enum Commands {
     /// Example: longbridge deposits --states 0,2 --currencies HKD,USD --start 2026-01-01
     ///
     /// Example: longbridge deposits detail 2275166
-    #[command(args_conflicts_with_subcommands = true)]
     Deposits {
         /// Page number (default: 1)
         #[arg(long, default_value = "1")]
@@ -1846,11 +1844,17 @@ pub enum Commands {
 
     /// Renamed to `deposits detail`; kept hidden for one release so 0.35.0 calls still work
     #[command(name = "deposit-detail", hide = true)]
-    DepositDetail { id: String },
+    DepositDetail {
+        /// Deposit id, from `longbridge deposits` (items[].id)
+        id: String,
+    },
 
     /// Renamed to `withdrawals detail`; kept hidden for one release so 0.35.0 calls still work
     #[command(name = "withdrawal-detail", hide = true)]
-    WithdrawalDetail { id: String },
+    WithdrawalDetail {
+        /// Withdrawal id, from `longbridge withdrawals` (list[].id)
+        id: String,
+    },
 
     /// Activity reward records (cash, coupon cards, prizes)
     ///
@@ -3143,6 +3147,9 @@ pub enum DepositsCmd {
         /// Deposit id, from `longbridge deposits` (items[].id)
         id: String,
     },
+    /// Anything else, e.g. `deposits 123`: answered with the `detail` form.
+    #[command(external_subcommand)]
+    Unknown(Vec<String>),
 }
 
 #[derive(Subcommand)]
@@ -3165,6 +3172,46 @@ pub enum WithdrawalsCmd {
         /// Withdrawal id, from `longbridge withdrawals` (list[].id)
         id: String,
     },
+    /// Anything else, e.g. `withdrawals 88`: answered with the `detail` form.
+    #[command(external_subcommand)]
+    Unknown(Vec<String>),
+}
+
+/// New form of a command renamed after 0.35.0, keyed by its clap path.
+pub(crate) fn renamed_command(command: &str) -> Option<&'static str> {
+    match command {
+        "deposit-detail" => Some("longbridge deposits detail <ID>"),
+        "withdrawal-detail" => Some("longbridge withdrawals detail <ID>"),
+        _ => None,
+    }
+}
+
+/// Tell a table-mode caller that `command` was renamed. JSON mode stays
+/// silent on success so stderr is empty or a single JSON object; a failure
+/// carries the same note in the error's `hints`.
+fn warn_renamed(command: &str, format: &OutputFormat) {
+    if let (OutputFormat::Pretty, Some(new)) = (format, renamed_command(command)) {
+        eprintln!(
+            "warning: `longbridge {command}` is renamed to `{new}`; \
+             the old name will be removed in a later release"
+        );
+    }
+}
+
+/// `deposits 123` / `withdrawals 88` parse as an unknown subcommand; point at
+/// `detail` instead of clap's bare "unrecognized subcommand".
+fn unknown_detail_subcommand(list: &str, args: &[String]) -> anyhow::Error {
+    let word = args.first().map_or("", String::as_str);
+    let id = if !word.is_empty() && word.chars().all(|c| c.is_ascii_digit()) {
+        word
+    } else {
+        "<ID>"
+    };
+    anyhow::anyhow!(
+        "unknown `{list}` subcommand '{word}'. To show one record run \
+         `longbridge {list} detail {id}`; to list records run `longbridge {list}` \
+         with no subcommand"
+    )
 }
 
 #[derive(Subcommand)]
@@ -5320,6 +5367,10 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
             ..
         } => atm::cmd_withdrawal_detail(&id, format, verbose).await,
         Commands::Withdrawals {
+            cmd: Some(WithdrawalsCmd::Unknown(args)),
+            ..
+        } => Err(unknown_detail_subcommand("withdrawals", &args)),
+        Commands::Withdrawals {
             page,
             count,
             start,
@@ -5340,6 +5391,10 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
             cmd: Some(DepositsCmd::Detail { id }),
             ..
         } => atm::cmd_deposit_detail(&id, format, verbose).await,
+        Commands::Deposits {
+            cmd: Some(DepositsCmd::Unknown(args)),
+            ..
+        } => Err(unknown_detail_subcommand("deposits", &args)),
         Commands::Deposits {
             page,
             count,
@@ -5362,17 +5417,11 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
             .await
         }
         Commands::DepositDetail { id } => {
-            eprintln!(
-                "warning: `longbridge deposit-detail` is renamed to `longbridge deposits detail <ID>`; \
-                 the old name will be removed in a later release"
-            );
+            warn_renamed("deposit-detail", format);
             atm::cmd_deposit_detail(&id, format, verbose).await
         }
         Commands::WithdrawalDetail { id } => {
-            eprintln!(
-                "warning: `longbridge withdrawal-detail` is renamed to `longbridge withdrawals detail <ID>`; \
-                 the old name will be removed in a later release"
-            );
+            warn_renamed("withdrawal-detail", format);
             atm::cmd_withdrawal_detail(&id, format, verbose).await
         }
         Commands::Reward { cmd } => match cmd {
@@ -5518,6 +5567,72 @@ mod tests {
             .expect("spawn CLI parser thread")
             .join()
             .expect("CLI parser thread")
+    }
+
+    // ─── deposits / withdrawals detail ────────────────────────────────────────
+
+    #[test]
+    fn deposits_and_withdrawals_parse_list_and_detail() {
+        let cmd = |args: &[&str]| parse(args).expect("parses").command.expect("a command");
+
+        assert!(matches!(
+            cmd(&["longbridge", "deposits", "--page", "2"]),
+            Commands::Deposits {
+                page: 2,
+                cmd: None,
+                ..
+            }
+        ));
+        assert!(matches!(
+            cmd(&["longbridge", "deposits", "detail", "5"]),
+            Commands::Deposits { cmd: Some(DepositsCmd::Detail { id }), .. } if id == "5"
+        ));
+        assert!(matches!(
+            cmd(&["longbridge", "withdrawals", "detail", "88"]),
+            Commands::Withdrawals { cmd: Some(WithdrawalsCmd::Detail { id }), .. } if id == "88"
+        ));
+        // A bare id lands in the catch-all, which answers with the detail form.
+        assert!(matches!(
+            cmd(&["longbridge", "deposits", "123"]),
+            Commands::Deposits { cmd: Some(DepositsCmd::Unknown(args)), .. } if args == ["123"]
+        ));
+        let hint = unknown_detail_subcommand("deposits", &["123".to_string()]).to_string();
+        assert!(hint.contains("`longbridge deposits detail 123`"), "{hint}");
+    }
+
+    /// Global flags may sit between the command and `detail`, as with `order`.
+    #[test]
+    fn global_flags_before_detail_are_accepted() {
+        for flag in [&["--format", "json"][..], &["-v"], &["--lang", "en"]] {
+            let mut args = vec!["longbridge", "deposits"];
+            args.extend_from_slice(flag);
+            args.extend(["detail", "5"]);
+            let cli = parse(&args).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+            assert!(
+                matches!(
+                    cli.command,
+                    Some(Commands::Deposits {
+                        cmd: Some(DepositsCmd::Detail { .. }),
+                        ..
+                    })
+                ),
+                "{args:?}"
+            );
+        }
+    }
+
+    /// The 0.35.0 names still parse, and know their new form.
+    #[test]
+    fn renamed_detail_commands_still_parse() {
+        let cli = parse(&["longbridge", "deposit-detail", "5"]).expect("old name parses");
+        assert!(matches!(cli.command, Some(Commands::DepositDetail { id }) if id == "5"));
+        let cli = parse(&["longbridge", "withdrawal-detail", "88"]).expect("old name parses");
+        assert!(matches!(cli.command, Some(Commands::WithdrawalDetail { id }) if id == "88"));
+        assert_eq!(
+            renamed_command("deposit-detail"),
+            Some("longbridge deposits detail <ID>")
+        );
+        assert_eq!(renamed_command("deposits"), None);
     }
 
     // ─── DC-region flag hygiene ───────────────────────────────────────────────

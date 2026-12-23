@@ -868,7 +868,7 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
             ],
         ),
         "withdrawals" => schema(
-            "Withdrawal history, newest first",
+            "Withdrawal history, newest first; one record: `withdrawals detail <ID>`",
             RootKind::Object,
             vec![
                 field(
@@ -890,7 +890,7 @@ pub(crate) fn schema_for_path(path: &[String]) -> Option<super::schema::Response
             ],
         ),
         "deposits" => schema(
-            "Deposit history, newest first",
+            "Deposit history, newest first; one record: `deposits detail <ID>`",
             RootKind::Object,
             vec![
                 field(

@@ -227,7 +227,14 @@ fn render_error(report: &ErrorReport, format: &cli::OutputFormat) -> String {
 }
 
 fn print_cli_error(e: &anyhow::Error, format: &cli::OutputFormat, command: &str) {
-    eprintln!("{}", render_error(&error_report(e, command), format));
+    let mut report = error_report(e, command);
+    // Table mode already printed the rename warning before the call.
+    if let (cli::OutputFormat::Json, Some(new)) = (format, cli::renamed_command(command)) {
+        report.hints.push(format!(
+            "`longbridge {command}` is renamed to `{new}`; the old name will be removed in a later release"
+        ));
+    }
+    eprintln!("{}", render_error(&report, format));
 }
 
 /// Guidance for a failed request against the China Mainland access point.
