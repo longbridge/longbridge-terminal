@@ -1793,6 +1793,9 @@ pub enum Commands {
         /// Applied on or before this date (yyyy-mm-dd as a Hong Kong date, or RFC3339)
         #[arg(long)]
         end: Option<String>,
+        /// Words after the command that are not a subcommand, e.g. an id without `detail`
+        #[arg(hide = true)]
+        stray: Vec<String>,
         #[command(subcommand)]
         cmd: Option<WithdrawalsCmd>,
     },
@@ -1838,6 +1841,9 @@ pub enum Commands {
         /// Applied on or before this date (yyyy-mm-dd as a Hong Kong date, or RFC3339)
         #[arg(long)]
         end: Option<String>,
+        /// Words after the command that are not a subcommand, e.g. an id without `detail`
+        #[arg(hide = true)]
+        stray: Vec<String>,
         #[command(subcommand)]
         cmd: Option<DepositsCmd>,
     },
@@ -3147,9 +3153,6 @@ pub enum DepositsCmd {
         /// Deposit id, from `longbridge deposits` (items[].id)
         id: String,
     },
-    /// Anything else, e.g. `deposits 123`: answered with the `detail` form.
-    #[command(external_subcommand)]
-    Unknown(Vec<String>),
 }
 
 #[derive(Subcommand)]
@@ -3172,9 +3175,6 @@ pub enum WithdrawalsCmd {
         /// Withdrawal id, from `longbridge withdrawals` (list[].id)
         id: String,
     },
-    /// Anything else, e.g. `withdrawals 88`: answered with the `detail` form.
-    #[command(external_subcommand)]
-    Unknown(Vec<String>),
 }
 
 /// New form of a command renamed after 0.35.0, keyed by its clap path.
@@ -3189,7 +3189,7 @@ pub(crate) fn renamed_command(command: &str) -> Option<&'static str> {
 /// Tell a table-mode caller that `command` was renamed. JSON mode stays
 /// silent on success so stderr is empty or a single JSON object; a failure
 /// carries the same note in the error's `hints`.
-fn warn_renamed(command: &str, format: &OutputFormat) {
+pub(crate) fn warn_renamed(command: &str, format: &OutputFormat) {
     if let (OutputFormat::Pretty, Some(new)) = (format, renamed_command(command)) {
         eprintln!(
             "warning: `longbridge {command}` is renamed to `{new}`; \
@@ -3198,20 +3198,45 @@ fn warn_renamed(command: &str, format: &OutputFormat) {
     }
 }
 
-/// `deposits 123` / `withdrawals 88` parse as an unknown subcommand; point at
-/// `detail` instead of clap's bare "unrecognized subcommand".
-fn unknown_detail_subcommand(list: &str, args: &[String]) -> anyhow::Error {
-    let word = args.first().map_or("", String::as_str);
-    let id = if !word.is_empty() && word.chars().all(|c| c.is_ascii_digit()) {
-        word
+/// The usage error for words after `deposits` / `withdrawals` that are not a
+/// subcommand (`deposits 123`, `deposits detial 5`): name the `detail` form,
+/// with the id when one was given. `None` when there are no such words.
+pub(crate) fn stray_words_error(list: &str, stray: &[String]) -> Option<anyhow::Error> {
+    let word = stray.first()?;
+    let is_id = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_ascii_digit());
+    let id = if is_id(word) {
+        word.as_str()
     } else {
-        "<ID>"
+        stray
+            .get(1)
+            .map_or("<ID>", |w| if is_id(w) { w.as_str() } else { "<ID>" })
     };
-    anyhow::anyhow!(
-        "unknown `{list}` subcommand '{word}'. To show one record run \
-         `longbridge {list} detail {id}`; to list records run `longbridge {list}` \
-         with no subcommand"
-    )
+    let typo = !is_id(word) && edit_distance(&word.to_ascii_lowercase(), "detail") <= 2;
+    let lead = if typo {
+        format!("unknown `{list}` subcommand '{word}'; did you mean `detail`?")
+    } else {
+        format!("unknown `{list}` subcommand '{word}'.")
+    };
+    Some(anyhow::anyhow!(
+        "{lead} To show one record run `longbridge {list} detail {id}`; to list records \
+         run `longbridge {list}` with no subcommand"
+    ))
+}
+
+/// Levenshtein distance, for the `detail` typo hint above.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, &cb) in b.iter().enumerate() {
+            let cur = row[j + 1];
+            row[j + 1] = (prev + usize::from(ca != cb)).min(row[j] + 1).min(cur + 1);
+            prev = cur;
+        }
+    }
+    row[b.len()]
 }
 
 #[derive(Subcommand)]
@@ -5362,21 +5387,23 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
                 atm::cmd_stock_transfers_out(&filter.as_filter(), format, verbose).await
             }
         },
+        // `main` prints the rename warning for the 0.35.0 name before any network work.
         Commands::Withdrawals {
             cmd: Some(WithdrawalsCmd::Detail { id }),
             ..
-        } => atm::cmd_withdrawal_detail(&id, format, verbose).await,
-        Commands::Withdrawals {
-            cmd: Some(WithdrawalsCmd::Unknown(args)),
-            ..
-        } => Err(unknown_detail_subcommand("withdrawals", &args)),
+        }
+        | Commands::WithdrawalDetail { id } => atm::cmd_withdrawal_detail(&id, format, verbose).await,
         Commands::Withdrawals {
             page,
             count,
             start,
             end,
+            stray,
             cmd: None,
         } => {
+            if let Some(err) = stray_words_error("withdrawals", &stray) {
+                return Err(err);
+            }
             atm::cmd_withdrawals(
                 page,
                 count,
@@ -5390,11 +5417,8 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
         Commands::Deposits {
             cmd: Some(DepositsCmd::Detail { id }),
             ..
-        } => atm::cmd_deposit_detail(&id, format, verbose).await,
-        Commands::Deposits {
-            cmd: Some(DepositsCmd::Unknown(args)),
-            ..
-        } => Err(unknown_detail_subcommand("deposits", &args)),
+        }
+        | Commands::DepositDetail { id } => atm::cmd_deposit_detail(&id, format, verbose).await,
         Commands::Deposits {
             page,
             count,
@@ -5402,8 +5426,12 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
             currencies,
             start,
             end,
+            stray,
             cmd: None,
         } => {
+            if let Some(err) = stray_words_error("deposits", &stray) {
+                return Err(err);
+            }
             atm::cmd_deposits(
                 page,
                 count,
@@ -5415,14 +5443,6 @@ pub async fn dispatch(cmd: Commands, format: &OutputFormat, verbose: bool) -> Re
                 verbose,
             )
             .await
-        }
-        Commands::DepositDetail { id } => {
-            warn_renamed("deposit-detail", format);
-            atm::cmd_deposit_detail(&id, format, verbose).await
-        }
-        Commands::WithdrawalDetail { id } => {
-            warn_renamed("withdrawal-detail", format);
-            atm::cmd_withdrawal_detail(&id, format, verbose).await
         }
         Commands::Reward { cmd } => match cmd {
             RewardCmd::List {
@@ -5591,13 +5611,39 @@ mod tests {
             cmd(&["longbridge", "withdrawals", "detail", "88"]),
             Commands::Withdrawals { cmd: Some(WithdrawalsCmd::Detail { id }), .. } if id == "88"
         ));
-        // A bare id lands in the catch-all, which answers with the detail form.
+        // A bare id is a stray word, answered with the detail form.
         assert!(matches!(
             cmd(&["longbridge", "deposits", "123"]),
-            Commands::Deposits { cmd: Some(DepositsCmd::Unknown(args)), .. } if args == ["123"]
+            Commands::Deposits { cmd: None, stray, .. } if stray == ["123"]
         ));
-        let hint = unknown_detail_subcommand("deposits", &["123".to_string()]).to_string();
+        let hint = stray_words_error("deposits", &["123".to_string()])
+            .expect("an error")
+            .to_string();
         assert!(hint.contains("`longbridge deposits detail 123`"), "{hint}");
+        let typo = stray_words_error("withdrawals", &["detial".to_string(), "88".to_string()])
+            .expect("an error")
+            .to_string();
+        assert!(
+            typo.contains("did you mean `detail`") && typo.contains("withdrawals detail 88"),
+            "{typo}"
+        );
+        assert!(stray_words_error("deposits", &[]).is_none());
+    }
+
+    /// Words after a stray id are still parsed: global flags keep working and
+    /// `--help` still shows help, so the error is JSON when asked for.
+    #[test]
+    fn global_flags_after_a_stray_word_still_apply() {
+        let cli = parse(&["longbridge", "deposits", "123", "--format", "json"]).expect("parses");
+        assert!(matches!(cli.format, OutputFormat::Json));
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Deposits { cmd: None, stray, .. }) if stray == ["123"]
+        ));
+        let Err(help) = parse(&["longbridge", "deposits", "123", "--help"]) else {
+            panic!("`--help` after a stray word must show help");
+        };
+        assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
     }
 
     /// Global flags may sit between the command and `detail`, as with `order`.

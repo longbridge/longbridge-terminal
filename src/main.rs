@@ -227,14 +227,23 @@ fn render_error(report: &ErrorReport, format: &cli::OutputFormat) -> String {
 }
 
 fn print_cli_error(e: &anyhow::Error, format: &cli::OutputFormat, command: &str) {
+    eprintln!(
+        "{}",
+        render_error(&cli_error_report(e, format, command), format)
+    );
+}
+
+/// [`error_report`] plus what depends on the output format: with
+/// `--format json` a renamed command's note rides in `hints` (table mode
+/// printed it as a warning before the call), so stderr stays one object.
+fn cli_error_report(e: &anyhow::Error, format: &cli::OutputFormat, command: &str) -> ErrorReport {
     let mut report = error_report(e, command);
-    // Table mode already printed the rename warning before the call.
     if let (cli::OutputFormat::Json, Some(new)) = (format, cli::renamed_command(command)) {
         report.hints.push(format!(
             "`longbridge {command}` is renamed to `{new}`; the old name will be removed in a later release"
         ));
     }
-    eprintln!("{}", render_error(&report, format));
+    report
 }
 
 /// Guidance for a failed request against the China Mainland access point.
@@ -394,6 +403,31 @@ async fn main() {
                 eprintln!("Error: {e}");
                 std::process::exit(1);
             }
+        }
+        // `deposits 123` / `withdrawals foo`: a usage error, answered with the
+        // `detail` form and clap's usage exit code, before any login prompt.
+        Some(
+            cli::Commands::Deposits {
+                stray, cmd: None, ..
+            }
+            | cli::Commands::Withdrawals {
+                stray, cmd: None, ..
+            },
+        ) if !stray.is_empty() => {
+            let list = if matches!(cli.command, Some(cli::Commands::Deposits { .. })) {
+                "deposits"
+            } else {
+                "withdrawals"
+            };
+            if let Some(e) = cli::stray_words_error(list, stray) {
+                print_cli_error(&e, &cli.format, &command);
+                std::process::exit(2);
+            }
+        }
+        // A name renamed after 0.35.0: warn before any network work, so the
+        // warning shows even when login or the request fails.
+        Some(cli::Commands::DepositDetail { .. } | cli::Commands::WithdrawalDetail { .. }) => {
+            cli::warn_renamed(&command, &cli.format);
         }
         // Strategy signals are not offered to Longbridge Hong Kong accounts.
         // The account is read from the stored token, so the refusal needs no
@@ -868,6 +902,17 @@ mod command_path_tests {
         );
     }
 
+    /// An id typed without `detail` is an argument value, never part of the
+    /// reported command name.
+    #[test]
+    fn a_stray_id_is_not_the_command() {
+        assert_eq!(path_of(["longbridge", "deposits", "2275166"]), "deposits");
+        assert_eq!(
+            path_of(["longbridge", "deposits", "detail", "2275166"]),
+            "deposits detail"
+        );
+    }
+
     /// Nothing to report when nothing was run: `longbridge` alone prints help.
     #[test]
     fn no_subcommand_is_empty() {
@@ -902,6 +947,27 @@ mod error_guidance_tests {
             "chain",
             "AAPL.US",
         ]));
+    }
+
+    /// A renamed command's note rides in `hints` only for JSON output; table
+    /// output printed it as a warning before the call.
+    #[test]
+    fn a_renamed_command_carries_its_new_name_in_json_hints() {
+        let err = anyhow::anyhow!("boom");
+        let json = super::cli_error_report(&err, &crate::cli::OutputFormat::Json, "deposit-detail");
+        assert!(
+            json.hints
+                .iter()
+                .any(|h| h.contains("`longbridge deposits detail <ID>`")),
+            "{:?}",
+            json.hints
+        );
+        let table =
+            super::cli_error_report(&err, &crate::cli::OutputFormat::Pretty, "deposit-detail");
+        assert!(table.hints.is_empty(), "{:?}", table.hints);
+        let other =
+            super::cli_error_report(&err, &crate::cli::OutputFormat::Json, "deposits detail");
+        assert!(other.hints.is_empty(), "{:?}", other.hints);
     }
 
     #[test]

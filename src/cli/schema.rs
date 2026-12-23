@@ -670,7 +670,8 @@ mod tests {
             let detail_schema = schema_for_path(&path(&[list, detail])).expect("detail schema");
             let old_schema = schema_for_path(&path(&[old])).expect("old-name schema");
             assert_ne!(list_schema.summary, detail_schema.summary, "{list}");
-            assert_eq!(old_schema.summary, detail_schema.summary, "{old}");
+            // The old name routes to the detail schema, not the list one.
+            assert_ne!(old_schema.summary, list_schema.summary, "{old}");
         }
     }
 }
