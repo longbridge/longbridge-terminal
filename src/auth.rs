@@ -362,6 +362,26 @@ pub fn account_channel_from_token(token: &str) -> Option<String> {
     account_channel_claims(token).into_iter().next()
 }
 
+/// The app an access token was issued for (e.g. `longbridge` for the
+/// Longbridge Hong Kong app, `longbridge_sg` for Singapore): `app_id` inside
+/// the `sub` JSON, then a top-level `app_id`. Trimmed; blank values are
+/// skipped. `None` when the token cannot be decoded or names none, as for
+/// API-key tokens.
+pub fn app_id_from_token(token: &str) -> Option<String> {
+    let claims = decode_jwt_payload(token)?;
+    let non_empty = |v: &serde_json::Value| {
+        v.as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    claims["sub"]
+        .as_str()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+        .and_then(|sub| non_empty(&sub["app_id"]))
+        .or_else(|| non_empty(&claims["app_id"]))
+}
+
 /// Whether an access token belongs to a paper-trading account: every channel
 /// claim it makes names `papertrading`. Claims that disagree, or no claim at
 /// all, count as a real-money account — the label must never call real money
@@ -388,6 +408,12 @@ pub fn account_channel() -> Option<String> {
 /// Account channels of Longbridge Hong Kong accounts, compared lowercase.
 const HONG_KONG_ACCOUNT_CHANNELS: &[&str] = &["lb", "lb_hk"];
 
+/// App ids of the Longbridge Hong Kong app, compared lowercase. A
+/// paper-trading token names the shared `lb_papertrading` channel whatever the
+/// member's region, so for paper trading the app the token was issued for is
+/// what marks a Hong Kong member.
+const HONG_KONG_APP_IDS: &[&str] = &["longbridge"];
+
 /// Whether an account channel belongs to a Longbridge Hong Kong account.
 ///
 /// `lb` and `lb_hk`, compared trimmed and case-insensitively. An unknown
@@ -399,10 +425,26 @@ pub fn is_hong_kong_channel(channel: Option<&str>) -> bool {
     })
 }
 
-/// Whether an access token belongs to a Longbridge Hong Kong account. A
-/// missing or undecodable token counts as Hong Kong, as [`is_hong_kong_channel`].
+/// Whether an access token belongs to a Longbridge Hong Kong account: its
+/// channel ([`account_channel_from_token`]) is a Hong Kong one
+/// ([`is_hong_kong_channel`]), or it is a paper-trading channel (contains
+/// `papertrading`) on a token issued for the Hong Kong app
+/// ([`app_id_from_token`] is `longbridge`). Both compared trimmed and
+/// case-insensitively. A missing or undecodable token counts as Hong Kong, as
+/// [`is_hong_kong_channel`]; paper trading with no app id, or on another app
+/// such as `longbridge_sg`, does not.
 pub fn is_hong_kong_token(token: Option<&str>) -> bool {
-    is_hong_kong_channel(token.and_then(account_channel_from_token).as_deref())
+    let channel = token.and_then(account_channel_from_token);
+    if is_hong_kong_channel(channel.as_deref()) {
+        return true;
+    }
+    let papertrading = channel
+        .as_deref()
+        .is_some_and(|c| c.trim().to_ascii_lowercase().contains("papertrading"));
+    let hong_kong_app = token
+        .and_then(app_id_from_token)
+        .is_some_and(|app| HONG_KONG_APP_IDS.contains(&app.trim().to_ascii_lowercase().as_str()));
+    papertrading && hong_kong_app
 }
 
 /// Whether the logged-in user is a Longbridge Hong Kong account, decided from
@@ -1556,6 +1598,7 @@ mod hong_kong_channel_tests {
 
     #[test]
     fn allowed_samples() {
+        // No app id, as on API-key tokens: `lb_papertrading` stays allowed.
         for channel in [
             "lb_sg",
             "lbsg",
@@ -1577,6 +1620,92 @@ mod hong_kong_channel_tests {
             !is_hong_kong_token(Some(&prefixed)),
             "prefixed lb_sg is allowed"
         );
+    }
+
+    fn sub_with_app(channel: &str, app_id: &str) -> String {
+        json!({ "member_id": 1, "account_channel": channel, "app_id": app_id }).to_string()
+    }
+
+    #[test]
+    fn papertrading_on_hong_kong_app() {
+        let cases = [
+            (
+                "lb_papertrading on longbridge",
+                json!({ "sub": sub_with_app("lb_papertrading", "longbridge") }),
+                true,
+            ),
+            (
+                "mixed case and padding",
+                json!({ "sub": sub_with_app("LB_PaperTrading", " Longbridge ") }),
+                true,
+            ),
+            (
+                "top-level app_id fallback",
+                json!({ "ac": "lb_papertrading", "sub": "user-1", "app_id": "longbridge" }),
+                true,
+            ),
+            (
+                "blank sub app_id falls back",
+                json!({ "sub": sub_with_app("lb_papertrading", "  "), "app_id": "longbridge" }),
+                true,
+            ),
+            (
+                "sub app_id wins over top level",
+                json!({
+                    "sub": sub_with_app("lb_papertrading", "longbridge_sg"),
+                    "app_id": "longbridge",
+                }),
+                false,
+            ),
+            (
+                "lb_papertrading on longbridge_sg",
+                json!({ "sub": sub_with_app("lb_papertrading", "longbridge_sg") }),
+                false,
+            ),
+            (
+                "lb_papertrading without app id",
+                json!({ "ac": "lb_papertrading", "sub": "user-1" }),
+                false,
+            ),
+            (
+                "real lb_sg on longbridge",
+                json!({ "sub": sub_with_app("lb_sg", "longbridge") }),
+                false,
+            ),
+            (
+                "real lb_hk on longbridge_sg",
+                json!({ "sub": sub_with_app("lb_hk", "longbridge_sg") }),
+                true,
+            ),
+        ];
+        for (name, claims, expected) in cases {
+            assert_eq!(
+                is_hong_kong_token(Some(&token_with(&claims))),
+                expected,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn app_id_claim_precedence() {
+        let sub_wins = token_with(
+            &json!({ "sub": sub_with_app("lb", " longbridge "), "app_id": "longbridge_sg" }),
+        );
+        assert_eq!(
+            app_id_from_token(&sub_wins).as_deref(),
+            Some("longbridge"),
+            "sub first, trimmed"
+        );
+        let top_level = token_with(&json!({ "sub": "user-1", "app_id": "longbridge_sg" }));
+        assert_eq!(
+            app_id_from_token(&top_level).as_deref(),
+            Some("longbridge_sg"),
+            "top level last"
+        );
+        let none = token_with(&json!({ "ac": "lb_papertrading" }));
+        assert_eq!(app_id_from_token(&none), None, "no app id");
+        assert_eq!(app_id_from_token("not-a-jwt"), None, "undecodable");
     }
 
     #[test]
