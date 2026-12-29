@@ -37,7 +37,9 @@ crossterm = { version = "0.29", features = ["event-stream"] }
 dashmap = "6.1"
 dirs = "5.0"
 csv = "1"
-longbridge = "5.8"
+# OutsideRTH::PreMarketAndOvernight (longbridge/openapi#649); back to a crates.io
+# version once the SDK release ships it.
+longbridge = { git = "https://github.com/longbridge/openapi", rev = "bf1fd4a4610c24d3df35d1d5199b50400aa31c64" }
 longbridge-ai-acp = { git = "https://github.com/longbridge/longbridge-ai-acp.git", branch = "main" }
 futures = "0.3.28"
 open = "5"
