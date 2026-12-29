@@ -372,13 +372,13 @@ checksum = "8b75356056920673b02621b35afd0f7dda9306d03c79a30f5c56c44cf256e3de"
 
 [[package]]
 name = "async-trait"
-version = "0.1.89"
+version = "0.1.92"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9035ad2d096bed7955a320ee7e2230574d28fd3c3a0f186cbea1ff3c7eed5dbb"
+checksum = "82f6aeea286b8eb4dd3431a1be1b59d290ace00f5bfd8e2a159bc2a05e2c1667"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.114",
+ "syn 3.0.3",
 ]
 
 [[package]]
@@ -2605,8 +2605,8 @@ checksum = "5e5032e24019045c762d3c0f28f5b6b8bbf38563a65908389bf7978758920897"
 
 [[package]]
 name = "longbridge"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi?rev=814876d776e08afeb4c972caa57c80ee4a177886#814876d776e08afeb4c972caa57c80ee4a177886"
+version = "5.8.0"
+source = "git+https://github.com/longbridge/openapi?rev=bf1fd4a4610c24d3df35d1d5199b50400aa31c64#bf1fd4a4610c24d3df35d1d5199b50400aa31c64"
 dependencies = [
  "anyhow",
  "bitflags 2.10.0",
@@ -2621,6 +2621,7 @@ dependencies = [
  "longbridge-proto",
  "longbridge-wscli",
  "num_enum",
+ "percent-encoding",
  "prost 0.14.3",
  "rust_decimal",
  "serde",
@@ -2658,8 +2659,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-candlesticks"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi?rev=814876d776e08afeb4c972caa57c80ee4a177886#814876d776e08afeb4c972caa57c80ee4a177886"
+version = "5.8.0"
+source = "git+https://github.com/longbridge/openapi?rev=bf1fd4a4610c24d3df35d1d5199b50400aa31c64#bf1fd4a4610c24d3df35d1d5199b50400aa31c64"
 dependencies = [
  "bitflags 2.10.0",
  "num-traits",
@@ -2670,16 +2671,16 @@ dependencies = [
 
 [[package]]
 name = "longbridge-geo"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi?rev=814876d776e08afeb4c972caa57c80ee4a177886#814876d776e08afeb4c972caa57c80ee4a177886"
+version = "5.8.0"
+source = "git+https://github.com/longbridge/openapi?rev=bf1fd4a4610c24d3df35d1d5199b50400aa31c64#bf1fd4a4610c24d3df35d1d5199b50400aa31c64"
 dependencies = [
  "reqwest",
 ]
 
 [[package]]
 name = "longbridge-httpcli"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi?rev=814876d776e08afeb4c972caa57c80ee4a177886#814876d776e08afeb4c972caa57c80ee4a177886"
+version = "5.8.0"
+source = "git+https://github.com/longbridge/openapi?rev=bf1fd4a4610c24d3df35d1d5199b50400aa31c64#bf1fd4a4610c24d3df35d1d5199b50400aa31c64"
 dependencies = [
  "dotenv",
  "eventsource-stream",
@@ -2701,8 +2702,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-oauth"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi?rev=814876d776e08afeb4c972caa57c80ee4a177886#814876d776e08afeb4c972caa57c80ee4a177886"
+version = "5.8.0"
+source = "git+https://github.com/longbridge/openapi?rev=bf1fd4a4610c24d3df35d1d5199b50400aa31c64#bf1fd4a4610c24d3df35d1d5199b50400aa31c64"
 dependencies = [
  "dirs 6.0.0",
  "futures-util",
@@ -2718,8 +2719,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-proto"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi?rev=814876d776e08afeb4c972caa57c80ee4a177886#814876d776e08afeb4c972caa57c80ee4a177886"
+version = "5.8.0"
+source = "git+https://github.com/longbridge/openapi?rev=bf1fd4a4610c24d3df35d1d5199b50400aa31c64#bf1fd4a4610c24d3df35d1d5199b50400aa31c64"
 dependencies = [
  "prost 0.14.3",
  "serde",
@@ -2727,7 +2728,7 @@ dependencies = [
 
 [[package]]
 name = "longbridge-terminal"
-version = "0.34.0"
+version = "0.35.1"
 dependencies = [
  "aes-gcm",
  "ansi-parser",
@@ -2802,8 +2803,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-wscli"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi?rev=814876d776e08afeb4c972caa57c80ee4a177886#814876d776e08afeb4c972caa57c80ee4a177886"
+version = "5.8.0"
+source = "git+https://github.com/longbridge/openapi?rev=bf1fd4a4610c24d3df35d1d5199b50400aa31c64#bf1fd4a4610c24d3df35d1d5199b50400aa31c64"
 dependencies = [
  "byteorder",
  "flate2",

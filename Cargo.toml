@@ -1,7 +1,7 @@
 [package]
 edition = "2021"
 name = "longbridge-terminal"
-version = "0.34.0"
+version = "0.35.1"
 license = "Apache-2.0"
 
 [[bin]]
@@ -39,7 +39,7 @@ dirs = "5.0"
 csv = "1"
 # OutsideRTH::PreMarketAndOvernight (longbridge/openapi#649); back to a crates.io
 # version once the SDK release ships it.
-longbridge = { git = "https://github.com/longbridge/openapi", rev = "814876d776e08afeb4c972caa57c80ee4a177886" }
+longbridge = { git = "https://github.com/longbridge/openapi", rev = "bf1fd4a4610c24d3df35d1d5199b50400aa31c64" }
 longbridge-ai-acp = { git = "https://github.com/longbridge/longbridge-ai-acp.git", branch = "main" }
 futures = "0.3.28"
 open = "5"
