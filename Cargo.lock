@@ -372,13 +372,13 @@ checksum = "8b75356056920673b02621b35afd0f7dda9306d03c79a30f5c56c44cf256e3de"
 
 [[package]]
 name = "async-trait"
-version = "0.1.89"
+version = "0.1.92"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9035ad2d096bed7955a320ee7e2230574d28fd3c3a0f186cbea1ff3c7eed5dbb"
+checksum = "82f6aeea286b8eb4dd3431a1be1b59d290ace00f5bfd8e2a159bc2a05e2c1667"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.114",
+ "syn 3.0.3",
 ]
 
 [[package]]
@@ -897,7 +897,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "117725a109d387c937a1533ce01b450cbde6b88abceea8473c4d7a85853cda3c"
 dependencies = [
  "lazy_static",
- "windows-sys 0.48.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2605,8 +2605,8 @@ checksum = "5e5032e24019045c762d3c0f28f5b6b8bbf38563a65908389bf7978758920897"
 
 [[package]]
 name = "longbridge"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi.git?rev=8cca2709cce0db08c5838be252f896d09fc4777e#8cca2709cce0db08c5838be252f896d09fc4777e"
+version = "5.9.0"
+source = "git+https://github.com/longbridge/openapi.git?rev=1309a1e3c462409569c912bb50521ea800c6e708#1309a1e3c462409569c912bb50521ea800c6e708"
 dependencies = [
  "anyhow",
  "bitflags 2.10.0",
@@ -2621,6 +2621,7 @@ dependencies = [
  "longbridge-proto",
  "longbridge-wscli",
  "num_enum",
+ "percent-encoding",
  "prost 0.14.3",
  "rust_decimal",
  "serde",
@@ -2658,8 +2659,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-candlesticks"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi.git?rev=8cca2709cce0db08c5838be252f896d09fc4777e#8cca2709cce0db08c5838be252f896d09fc4777e"
+version = "5.9.0"
+source = "git+https://github.com/longbridge/openapi.git?rev=1309a1e3c462409569c912bb50521ea800c6e708#1309a1e3c462409569c912bb50521ea800c6e708"
 dependencies = [
  "bitflags 2.10.0",
  "num-traits",
@@ -2670,16 +2671,16 @@ dependencies = [
 
 [[package]]
 name = "longbridge-geo"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi.git?rev=8cca2709cce0db08c5838be252f896d09fc4777e#8cca2709cce0db08c5838be252f896d09fc4777e"
+version = "5.9.0"
+source = "git+https://github.com/longbridge/openapi.git?rev=1309a1e3c462409569c912bb50521ea800c6e708#1309a1e3c462409569c912bb50521ea800c6e708"
 dependencies = [
  "reqwest",
 ]
 
 [[package]]
 name = "longbridge-httpcli"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi.git?rev=8cca2709cce0db08c5838be252f896d09fc4777e#8cca2709cce0db08c5838be252f896d09fc4777e"
+version = "5.9.0"
+source = "git+https://github.com/longbridge/openapi.git?rev=1309a1e3c462409569c912bb50521ea800c6e708#1309a1e3c462409569c912bb50521ea800c6e708"
 dependencies = [
  "dotenv",
  "eventsource-stream",
@@ -2701,8 +2702,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-oauth"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi.git?rev=8cca2709cce0db08c5838be252f896d09fc4777e#8cca2709cce0db08c5838be252f896d09fc4777e"
+version = "5.9.0"
+source = "git+https://github.com/longbridge/openapi.git?rev=1309a1e3c462409569c912bb50521ea800c6e708#1309a1e3c462409569c912bb50521ea800c6e708"
 dependencies = [
  "dirs 6.0.0",
  "futures-util",
@@ -2718,8 +2719,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-proto"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi.git?rev=8cca2709cce0db08c5838be252f896d09fc4777e#8cca2709cce0db08c5838be252f896d09fc4777e"
+version = "5.9.0"
+source = "git+https://github.com/longbridge/openapi.git?rev=1309a1e3c462409569c912bb50521ea800c6e708#1309a1e3c462409569c912bb50521ea800c6e708"
 dependencies = [
  "prost 0.14.3",
  "serde",
@@ -2727,7 +2728,7 @@ dependencies = [
 
 [[package]]
 name = "longbridge-terminal"
-version = "0.34.0"
+version = "0.35.1"
 dependencies = [
  "aes-gcm",
  "ansi-parser",
@@ -2802,8 +2803,8 @@ dependencies = [
 
 [[package]]
 name = "longbridge-wscli"
-version = "5.7.0"
-source = "git+https://github.com/longbridge/openapi.git?rev=8cca2709cce0db08c5838be252f896d09fc4777e#8cca2709cce0db08c5838be252f896d09fc4777e"
+version = "5.9.0"
+source = "git+https://github.com/longbridge/openapi.git?rev=1309a1e3c462409569c912bb50521ea800c6e708#1309a1e3c462409569c912bb50521ea800c6e708"
 dependencies = [
  "byteorder",
  "flate2",
@@ -3669,7 +3670,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "27c6023962132f4b30eb4c172c91ce92d933da334c59c23cddee82358ddafb0b"
 dependencies = [
  "anyhow",
- "itertools 0.11.0",
+ "itertools 0.14.0",
  "proc-macro2",
  "quote",
  "syn 2.0.114",
@@ -6057,7 +6058,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
